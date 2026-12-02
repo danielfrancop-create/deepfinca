@@ -21,6 +21,7 @@
     <main class="flex-grow max-w-7xl w-full mx-auto px-2 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-8">
         <div id="dashboard-container"></div>
         <div id="analysis-tracking-container"></div>
+        <div id="general-analysis-container"></div>
         <div id="pos-container"></div>
         <div id="map-container"></div>
     </main>
@@ -41,13 +42,14 @@
     </div>
 
     <script>
-      const APP_VERSION = '10061';
+      const APP_VERSION = '10062';
 
       async function loadPartials() {
         const files = [
           { id: 'header-container', file: 'Header.txt', required: true },
           { id: 'dashboard-container', file: 'ViewDashboard.txt', required: true },
           { id: 'analysis-tracking-container', file: 'ViewAnalysis.txt', required: true },
+          { id: 'general-analysis-container', file: 'ViewGeneralAnalysis.txt', required: true },
           { id: 'pos-container', file: 'ViewPOS.txt', required: true },
           { id: 'map-container', file: 'ViewMap.txt', required: true },
           { id: 'modals-container', file: 'Modals.txt', required: true }
