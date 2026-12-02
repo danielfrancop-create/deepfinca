@@ -6033,19 +6033,14 @@ function updateConfigHeader() {
         }
 
         function checkCurrentUserRole() {
-            // Auto-login con usuario Admin por defecto (modo sin restricciones)
-            handleCurrentUserRoleSuccess({
-                success: true,
-                registered: true,
-                active: true,
-                email: "Admin",
-                role: "admin",
-                permissions: {
-                    Modulo_Dashboard: "Sí",
-                    Modulo_POS: "Sí",
-                    Modulo_MapaLotes: "Sí",
-                    Modulo_AnalisisSeguimiento: "Sí"
-                }
+            const token = getAppSessionToken();
+            if (!token) {
+                showAccessBlockedOverlay("", "Inicia sesión para acceder a la aplicación.");
+                return;
+            }
+            callAppsScript("getCurrentUserRole", []).then(handleCurrentUserRoleSuccess).catch(function(err) {
+                clearAdminSession();
+                showAccessBlockedOverlay("", err.message || "No se pudo verificar la sesión.");
             });
         }
 
@@ -6317,22 +6312,20 @@ function updateConfigHeader() {
 
         async function startAppSignIn() {
             const emailInput = document.getElementById("appLoginEmail");
-            const pinInput = document.getElementById("appLoginPin");
             const status = document.getElementById("appLoginError");
             const button = document.getElementById("appLoginButton");
             const email = String(emailInput && emailInput.value || "").trim().toLowerCase();
-            const pin = String(pinInput && pinInput.value || "");
-            if (!email || !pin) {
-                if (status) { status.textContent = "Ingresa tu correo autorizado y el PIN de acceso."; status.classList.remove("hidden"); }
+            if (!email) {
+                if (status) { status.textContent = "Ingresa tu correo electrónico registrado."; status.classList.remove("hidden"); }
                 return;
             }
             if (button) button.disabled = true;
-            if (status) { status.textContent = "Verificando acceso…"; status.classList.remove("hidden"); }
+            if (status) { status.textContent = "Verificando correo…"; status.classList.remove("hidden"); }
             try {
-                const session = await callAppsScript("iniciarSesionAplicacion", [email, pin]);
+                const session = await callAppsScript("iniciarSesionAplicacion", [email]);
+                if (!session.success) throw new Error(session.error || "No se pudo verificar el correo.");
                 if (!session.token) throw new Error("El servidor no devolvió una sesión válida.");
                 sessionStorage.setItem("fincaAppSessionToken", session.token);
-                if (pinInput) pinInput.value = "";
                 const roleResponse = await callAppsScript("getCurrentUserRole", []);
                 if (!roleResponse.success || !["admin", "visitor"].includes(String(roleResponse.role || "").toLowerCase())) {
                     clearAdminSession();
@@ -6347,7 +6340,7 @@ function updateConfigHeader() {
                 if (action) action();
                 if (navigator.onLine) syncOfflineData(true);
             } catch (error) {
-                if (status) { status.textContent = error.message || "No se pudo iniciar sesión."; status.classList.remove("hidden"); }
+                if (status) { status.textContent = error.message || "No se pudo iniciar sesión. Verifica que tu correo esté registrado y activo."; status.classList.remove("hidden"); }
             } finally {
                 if (button) button.disabled = false;
             }
@@ -6362,14 +6355,13 @@ function updateConfigHeader() {
                 overlay.innerHTML = `<form class="bg-white p-8 rounded-3xl max-w-md w-full space-y-4" onsubmit="event.preventDefault(); startAppSignIn();">
                     <h2 class="text-xl font-bold">Iniciar sesión</h2>
                     <p id="accessBlockedMsg" class="text-sm"></p>
-                    <label class="block">Correo electrónico <input id="appLoginEmail" type="email" required class="block w-full border p-2"></label>
-                    <label class="block">PIN de acceso <input id="appLoginPin" type="password" required class="block w-full border p-2"></label>
-                    <button id="appLoginButton" type="submit" class="bg-emerald-700 text-white p-3 rounded-xl">Iniciar sesión</button>
-                    <p id="appLoginError" class="text-red-700 hidden" role="status"></p>
+                    <label class="block font-semibold text-sm mb-2">Correo electrónico <input id="appLoginEmail" type="email" required class="block w-full border border-slate-300 p-2 mt-1 rounded"></label>
+                    <button id="appLoginButton" type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white p-3 rounded-xl font-bold transition">Iniciar sesión</button>
+                    <p id="appLoginError" class="text-red-600 text-sm hidden" role="status"></p>
                 </form>`;
                 document.body.appendChild(overlay);
             }
-            document.getElementById("accessBlockedMsg").textContent = errorMessage || "Inicia sesión con un usuario autorizado.";
+            document.getElementById("accessBlockedMsg").textContent = errorMessage || "Ingresa tu correo registrado para acceder.";
             if (email && email !== "admin") document.getElementById("appLoginEmail").value = email;
             overlay.classList.remove("hidden");
         }
