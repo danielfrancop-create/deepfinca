@@ -99,7 +99,7 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbxZXNYHGFVSWGQOEsmOsmz
                     return;
                 }
 
-                const endpointMethods = ["iniciarSesionAplicacion", "cerrarSesionAplicacion", "getDashboardData", "getCurrentUserRole", "verificarAccesoUsuario", "obtenerListaUsuarios", "guardarUsuario", "eliminarUsuario", "getSecurityCredentials", "exportToExcelData", "guardarRegistro", "guardarFotoLote", "guardarFotoLotes", "actualizarEstadoPago", "agregarCiclo", "agregarItemConfig", "eliminarRegistroSeguro", "vaciarHojasGoogleSheets", "actualizarSecurityCredentials"];
+                const endpointMethods = ["iniciarSesionAplicacion", "cerrarSesionAplicacion", "getDashboardData", "getCurrentUserRole", "verificarAccesoUsuario", "obtenerListaUsuarios", "guardarUsuario", "eliminarUsuario", "getSecurityCredentials", "exportToExcelData", "guardarRegistro", "guardarFotoLote", "guardarFotoLotes", "actualizarEstadoPago", "agregarCiclo", "agregarItemConfig", "eliminarRegistroSeguro", "vaciarHojasGoogleSheets", "actualizarSecurityCredentials", "getGeneralFinancialAnalysis"];
                 if (endpointMethods.indexOf(method) === -1) {
                     reject(new Error("La operación no está disponible desde GitHub Pages."));
                     return;
@@ -2436,6 +2436,7 @@ function updateConfigHeader() {
             const dataEntryView = document.getElementById("dataEntryView");
             const mapaLotesView = document.getElementById("mapaLotesView");
             const analysisTrackingView = document.getElementById("analysisTrackingView");
+            const generalAnalysisView = document.getElementById("generalAnalysisView");
             
             const navButtons = document.querySelectorAll(".module-nav-btn");
             const volverDashboardBtn = document.getElementById("volverDashboardBtn");
@@ -2446,6 +2447,7 @@ function updateConfigHeader() {
             if (dataEntryView) dataEntryView.classList.add("hidden");
             if (mapaLotesView) mapaLotesView.classList.add("hidden");
             if (analysisTrackingView) analysisTrackingView.classList.add("hidden");
+            if (generalAnalysisView) generalAnalysisView.classList.add("hidden");
             
             // Enable selector by default
             if (loteSelector) loteSelector.disabled = false;
@@ -2504,9 +2506,13 @@ function updateConfigHeader() {
                             renderPhotoGallery();
                         });
                     }
-                } else            if (viewName === 'analysis_tracking') {
+                } else if (viewName === 'analysis_tracking') {
                     if (analysisTrackingView) analysisTrackingView.classList.remove("hidden");
                     renderAnalysisTracking();
+                    window.scrollTo(0, 0);
+                } else if (viewName === 'general_analysis') {
+                    if (generalAnalysisView) generalAnalysisView.classList.remove("hidden");
+                    if (loteSelector) loteSelector.disabled = false;
                     window.scrollTo(0, 0);
                 }
             }
@@ -6595,6 +6601,162 @@ function updateConfigHeader() {
         function closeCounterDetailModal() {
             const modal = document.getElementById("modalDetalleContador");
             if (modal) modal.classList.add("hidden");
+        }
+
+        function refreshGeneralAnalysis() {
+            const loadingEl = document.getElementById("genAnalysisLoading");
+            const reportEl = document.getElementById("genAnalysisReport");
+            const errorEl = document.getElementById("genAnalysisError");
+            const btn = document.getElementById("genAnalysisRefreshBtn");
+
+            if (loadingEl) loadingEl.classList.remove("hidden");
+            if (reportEl) reportEl.classList.add("hidden");
+            if (errorEl) errorEl.classList.add("hidden");
+            if (btn) btn.disabled = true;
+
+            callAppsScript("getGeneralFinancialAnalysis", [])
+                .then(response => {
+                    if (response && response.success) {
+                        displayGeneralAnalysisReport(response);
+                    } else {
+                        const errorMsg = response?.error || "Error desconocido";
+                        showGeneralAnalysisError(errorMsg);
+                    }
+                })
+                .catch(error => {
+                    console.error("Error fetching general analysis:", error);
+                    showGeneralAnalysisError(error.message || "Error al conectar con el servidor");
+                })
+                .finally(() => {
+                    if (loadingEl) loadingEl.classList.add("hidden");
+                    if (btn) btn.disabled = false;
+                });
+        }
+
+        function displayGeneralAnalysisReport(response) {
+            const reportEl = document.getElementById("genAnalysisReport");
+            const errorEl = document.getElementById("genAnalysisError");
+            const analysisText = response.analysis || "";
+            const timestamp = response.timestamp || new Date().toISOString();
+
+            if (errorEl) errorEl.classList.add("hidden");
+            if (reportEl) reportEl.classList.remove("hidden");
+
+            const sections = parseAnalysisResponse(analysisText);
+
+            const summaryEl = document.getElementById("genAnalysisSummary");
+            if (summaryEl) {
+                summaryEl.textContent = sections.summary || "Resumen no disponible";
+            }
+
+            const byLoteEl = document.getElementById("genAnalysisByLote");
+            if (byLoteEl) {
+                byLoteEl.innerHTML = formatAnalysisSection(sections.byLote || "Sin análisis por lote");
+            }
+
+            const byCicloEl = document.getElementById("genAnalysisByCiclo");
+            if (byCicloEl) {
+                byCicloEl.innerHTML = formatAnalysisSection(sections.byCiclo || "Sin análisis por ciclo");
+            }
+
+            const alertsEl = document.getElementById("genAnalysisAlerts");
+            if (alertsEl) {
+                alertsEl.textContent = sections.alerts || "Sin alertas relevantes";
+            }
+
+            const timestampEl = document.getElementById("genAnalysisTimestamp");
+            if (timestampEl) {
+                const date = new Date(timestamp);
+                timestampEl.textContent = date.toLocaleString('es-CO');
+            }
+        }
+
+        function parseAnalysisResponse(text) {
+            const result = {
+                summary: "",
+                byLote: "",
+                byCiclo: "",
+                alerts: ""
+            };
+
+            if (!text) return result;
+
+            const lines = text.split('\n');
+            let currentSection = null;
+            let buffer = [];
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                
+                if (/resumen\s+ejecutivo/i.test(line)) {
+                    if (currentSection && buffer.length) {
+                        result[currentSection] = buffer.join('\n').trim();
+                        buffer = [];
+                    }
+                    currentSection = 'summary';
+                } else if (/análisis\s+(?:detallado\s+)?de\s+(?:cada\s+)?lote/i.test(line)) {
+                    if (currentSection && buffer.length) {
+                        result[currentSection] = buffer.join('\n').trim();
+                        buffer = [];
+                    }
+                    currentSection = 'byLote';
+                } else if (/comparación\s+entre\s+ciclos|análisis\s+(?:detallado\s+)?(?:de\s+)?(?:cada\s+)?ciclo/i.test(line)) {
+                    if (currentSection && buffer.length) {
+                        result[currentSection] = buffer.join('\n').trim();
+                        buffer = [];
+                    }
+                    currentSection = 'byCiclo';
+                } else if (/recomendaciones|alertas/i.test(line)) {
+                    if (currentSection && buffer.length) {
+                        result[currentSection] = buffer.join('\n').trim();
+                        buffer = [];
+                    }
+                    currentSection = 'alerts';
+                } else if (currentSection && line) {
+                    buffer.push(line);
+                }
+            }
+
+            if (currentSection && buffer.length) {
+                result[currentSection] = buffer.join('\n').trim();
+            }
+
+            return result;
+        }
+
+        function formatAnalysisSection(text) {
+            const items = text.split(/\n(?=[-•*]|\d+\.)/);
+            return items
+                .map(item => {
+                    const trimmed = item.trim();
+                    if (!trimmed) return '';
+                    return `<div><p>${escapeHtml(trimmed)}</p></div>`;
+                })
+                .filter(item => item)
+                .join('');
+        }
+
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        function showGeneralAnalysisError(message) {
+            const errorEl = document.getElementById("genAnalysisError");
+            const reportEl = document.getElementById("genAnalysisReport");
+            const errorTextEl = document.getElementById("genAnalysisErrorText");
+            const errorDetailEl = document.getElementById("genAnalysisErrorDetail");
+
+            if (errorEl) errorEl.classList.remove("hidden");
+            if (reportEl) reportEl.classList.add("hidden");
+            if (errorTextEl) errorTextEl.textContent = "Error al generar análisis";
+            if (errorDetailEl) errorDetailEl.textContent = message;
         }
 
                function initApp() {
