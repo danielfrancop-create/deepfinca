@@ -6777,7 +6777,21 @@ function updateConfigHeader() {
                    currencyInputIds.forEach(id => setupCurrencyInputListener(id));
                    
                    if (navigator.onLine) syncOfflineData(true);
+                   
+                   checkGeminiApiKeyConfiguration();
                }
+               
+               function checkGeminiApiKeyConfiguration() {
+                   if (currentUserRole !== 'admin') return;
+                   callAppsScript("getGeminiApiKeyStatus", [])
+                       .then(response => {
+                           if (!response.configured) {
+                               console.warn("Gemini API Key no configurada. El módulo de Análisis General no funcionará.");
+                           }
+                       })
+                       .catch(err => console.warn("No se pudo verificar configuración de Gemini:", err.message));
+               }
+
 function enviarDatosGoogleSheets(tipo, record) {
     const method = tipo === 'guardarFotoLote' || tipo === 'fotosLotes' ? 'guardarFotoLote' : 'guardarRegistro';
     const args = method === 'guardarRegistro' ? [tipo, record] : [record];
