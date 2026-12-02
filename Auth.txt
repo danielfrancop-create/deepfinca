@@ -13,7 +13,7 @@ function _getAuthSpreadsheet_() {
 }
 
 function _getAuthUserSheet_(ss) {
-  var names = [HOJA_USUARIOS, "Usuarios_Autorizados", "usuarios", "Usuarios"];
+  var names = [HOJA_USUARIOS];
   for (var i = 0; i < names.length; i++) {
     var sheet = ss.getSheetByName(names[i]);
     if (sheet && sheet.getLastRow() >= 2) return sheet;
@@ -36,8 +36,7 @@ function _getAuthorizedUserByEmail_(email) {
     if (String(row[columns.email] || "").trim().toLowerCase() !== normalizedEmail) continue;
     var status = String(row[columns.status] || "").trim().toUpperCase();
     if (status !== "ACTIVO" && status !== "ACTIVE") throw new Error("La cuenta está inactiva o bloqueada.");
-    var storedRole = String(row[columns.role] || "").trim().toLowerCase();
-    var role = storedRole === "view" ? "visitor" : storedRole;
+    var role = String(row[columns.role] || "").trim().toLowerCase();
     if (role !== "admin" && role !== "visitor") throw new Error("La cuenta no tiene un rol válido asignado.");
     return {
       email: normalizedEmail,
@@ -51,24 +50,9 @@ function _getAuthorizedUserByEmail_(email) {
   throw new Error("La identidad autenticada no está autorizada.");
 }
 
-function _getAuthenticatedUser_() {
-  var email = "";
-  try {
-    if (typeof Session !== "undefined" && Session.getActiveUser) email = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
-  } catch (err) {
-    throw new Error("No se pudo verificar la identidad de Google.");
-  }
-  if (!email) throw new Error("Google Apps Script no proporcionó una identidad autenticada. Inicia sesión con Google.");
-  return _getAuthorizedUserByEmail_(email);
-}
-
-function _requireAuthenticatedUser_() {
-  return _getAuthenticatedUser_();
-}
-
 function _requireAdminUser_(sessionToken) {
-  var user = sessionToken ? _getAdminSessionUser_(sessionToken) : _requireAuthenticatedUser_();
-  if (user.role !== "admin") throw new Error("Acceso denegado. Se requiere rol administrador.");
+  var user = _getSessionUser_(sessionToken);
+  if (user.role !== "admin" || !user.active) throw new Error("Acceso denegado. Se requiere un administrador activo.");
   return user;
 }
 
@@ -81,191 +65,72 @@ function _authSha256Hex_(value) {
     .map(function(byte) { return (byte < 0 ? byte + 256 : byte).toString(16).padStart(2, "0"); }).join("");
 }
 
-function _adminCredentialKey_(email) {
-  return "GHP_ADMIN_CREDENTIAL_" + _authSha256Hex_(String(email || "").trim().toLowerCase());
-}
-
-function _getActiveAdminByEmail_(email) {
-  var normalizedEmail = String(email || "").trim().toLowerCase();
-  if (!normalizedEmail) throw new Error("Credenciales inválidas o cuenta no autorizada.");
-  var sheet = _getAuthUserSheet_(_getAuthSpreadsheet_());
-  var lastColumn = sheet.getLastColumn();
-  var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function(value) { return String(value || "").trim().toLowerCase(); });
-  var emailColumn = headers.findIndex(function(value) { return ["correo_electronico", "email", "correo", "usuario"].indexOf(value) !== -1; });
-  var roleColumn = headers.findIndex(function(value) { return ["rol", "role"].indexOf(value) !== -1; });
-  var statusColumn = headers.findIndex(function(value) { return ["estado", "status"].indexOf(value) !== -1; });
-  if (emailColumn < 0 || roleColumn < 0 || statusColumn < 0) throw new Error("La hoja de usuarios no tiene las columnas requeridas.");
-  var rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, lastColumn).getValues() : [];
-  for (var i = 0; i < rows.length; i++) {
-    if (String(rows[i][emailColumn] || "").trim().toLowerCase() !== normalizedEmail) continue;
-    if (String(rows[i][roleColumn] || "").trim().toLowerCase() !== "admin" || !["ACTIVO", "ACTIVE"].includes(String(rows[i][statusColumn] || "").trim().toUpperCase())) break;
-    return { email: normalizedEmail, role: "admin", active: true, permissions: { Modulo_Dashboard: "Sí", Modulo_POS: "Sí", Modulo_MapaLotes: "Sí", Modulo_AnalisisSeguimiento: "Sí" } };
-  }
-  throw new Error("Credenciales inválidas o cuenta no autorizada.");
-}
-
 function _getSessionUser_(sessionToken) {
   var token = String(sessionToken || "").trim();
-  if (!token) throw new Error("La sesión de Google expiró o no es válida. Inicia sesión nuevamente.");
+  if (!token) throw new Error("Se requiere una sesión válida.");
   var properties = _authProperties_();
-  var appKey = "GHP_SESSION_" + _authSha256Hex_(token);
-  var sessionJson = properties.getProperty(appKey);
-  if (!sessionJson) throw new Error("La sesión de Google expiró o no es válida. Inicia sesión nuevamente.");
-  var appSession;
-  try { appSession = JSON.parse(sessionJson); } catch (err) { properties.deleteProperty(appKey); throw new Error("La sesión de Google no es válida."); }
-  if (!appSession.expiresAt || Number(appSession.expiresAt) <= Date.now()) {
-    properties.deleteProperty(appKey);
-    throw new Error("La sesión de Google expiró. Inicia sesión nuevamente.");
+  var sessionKey = "APP_SESSION_" + _authSha256Hex_(token);
+  var sessionJson = properties.getProperty(sessionKey);
+  if (!sessionJson) throw new Error("La sesión expiró o no es válida. Inicia sesión nuevamente.");
+  var session;
+  try { session = JSON.parse(sessionJson); } catch (err) { properties.deleteProperty(sessionKey); throw new Error("La sesión no es válida."); }
+  if (!session.expiresAt || Number(session.expiresAt) <= Date.now()) {
+    properties.deleteProperty(sessionKey);
+    throw new Error("La sesión expiró. Inicia sesión nuevamente.");
   }
-  return _getAuthorizedUserByEmail_(appSession.email);
-}
-
-function _getAdminSessionUser_(sessionToken) {
-  var user = _getSessionUser_(sessionToken);
-  if (user.role !== "admin") throw new Error("Acceso denegado. Se requiere rol administrador.");
+  var user = _getAuthorizedUserByEmail_(session.email);
+  user.expiresAt = Number(session.expiresAt);
   return user;
 }
 
-function obtenerConfiguracionGoogleGitHub() {
-  var clientId = String(_authProperties_().getProperty("GHP_GOOGLE_OAUTH_CLIENT_ID") || "").trim();
-  if (!clientId) return { success: false, error: "Falta configurar GHP_GOOGLE_OAUTH_CLIENT_ID en las propiedades de Apps Script." };
-  return { success: true, clientId: clientId };
+function _getAdminSessionUser_(sessionToken) {
+  return _requireAdminUser_(sessionToken);
 }
 
-function completarSesionGoogleGitHub(authorizationCode) {
-  try {
-    var properties = _authProperties_();
-    var clientId = String(properties.getProperty("GHP_GOOGLE_OAUTH_CLIENT_ID") || "").trim();
-    var clientSecret = String(properties.getProperty("GHP_GOOGLE_OAUTH_CLIENT_SECRET") || "").trim();
-    var code = String(authorizationCode || "").trim();
-    if (!clientId || !clientSecret) throw new Error("Configura el cliente OAuth de Google en las propiedades de Apps Script.");
-    if (!code) throw new Error("Google no devolvió un código de autorización.");
-    var tokenResponse = UrlFetchApp.fetch("https://oauth2.googleapis.com/token", {
-      method: "post",
-      payload: { code: code, client_id: clientId, client_secret: clientSecret, redirect_uri: "postmessage", grant_type: "authorization_code" },
-      muteHttpExceptions: true
-    });
-    if (tokenResponse.getResponseCode() !== 200) throw new Error("Google rechazó el inicio de sesión. Vuelve a intentarlo.");
-    var tokenData = JSON.parse(tokenResponse.getContentText());
-    if (!tokenData.id_token) throw new Error("Google no devolvió una identidad verificable.");
-    var identityResponse = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(tokenData.id_token), { muteHttpExceptions: true });
-    if (identityResponse.getResponseCode() !== 200) throw new Error("No se pudo verificar la identidad de Google.");
-    var identity = JSON.parse(identityResponse.getContentText());
-    var expiresAt = Number(identity.exp) * 1000;
-    var verifiedEmail = identity.email_verified === true || String(identity.email_verified).toLowerCase() === "true";
-    if (identity.aud !== clientId || !verifiedEmail || !identity.email || expiresAt <= Date.now() || ["accounts.google.com", "https://accounts.google.com"].indexOf(identity.iss) === -1) {
-      throw new Error("La identidad de Google no superó la verificación del servidor.");
-    }
-    var user = _getAuthorizedUserByEmail_(identity.email);
-    var existingSessions = properties.getProperties();
-    Object.keys(existingSessions).forEach(function(key) {
-      if (key.indexOf("GHP_SESSION_") !== 0) return;
-      try {
-        var existingSession = JSON.parse(existingSessions[key]);
-        if (!existingSession.expiresAt || Number(existingSession.expiresAt) <= Date.now()) properties.deleteProperty(key);
-      } catch (err) { properties.deleteProperty(key); }
-    });
-    var sessionToken = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
-    var sessionExpiresAt = Date.now() + 8 * 60 * 60 * 1000;
-    properties.setProperty("GHP_SESSION_" + _authSha256Hex_(sessionToken), JSON.stringify({ email: user.email, expiresAt: sessionExpiresAt, provider: "google" }));
-    return { success: true, token: sessionToken, email: user.email, role: user.role, expiresAt: sessionExpiresAt };
-  } catch (err) { return { success: false, error: err.message || String(err) }; }
+function _constantTimeEquals_(left, right) {
+  left = String(left || "");
+  right = String(right || "");
+  var mismatch = left.length ^ right.length;
+  for (var i = 0; i < Math.max(left.length, right.length); i++) mismatch |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  return mismatch === 0;
 }
 
-function validarSesionGoogleGitHub(sessionToken) {
-  try {
-    var user = _getSessionUser_(sessionToken);
-    return { success: true, email: user.email, role: user.role };
-  } catch (err) { return { success: false, error: err.message || String(err) }; }
-}
-
-function cerrarSesionGoogleGitHub(sessionToken) {
-  var token = String(sessionToken || "").trim();
-  if (token) _authProperties_().deleteProperty("GHP_SESSION_" + _authSha256Hex_(token));
-  return { success: true };
-}
-
-function _iniciarSesionAdminGitHub_(email) {
-  try {
-    var user = _getActiveAdminByEmail_(email);
-    var credential = _authProperties_().getProperty(_adminCredentialKey_(user.email));
-    var parts = String(credential || "").split(":");
-    if (parts.length !== 2 || !parts[0] || !/^[a-f0-9]{64}$/i.test(parts[1])) throw new Error("La credencial de acceso de este administrador no está configurada en Apps Script.");
-    var challengeId = Utilities.getUuid() + Utilities.getUuid();
-    var nonce = Utilities.getUuid() + Utilities.getUuid();
-    CacheService.getScriptCache().put("GHP_ADMIN_CHALLENGE_" + _authSha256Hex_(challengeId), JSON.stringify({ email: user.email, nonce: nonce }), 120);
-    return { success: true, challengeId: challengeId, nonce: nonce, salt: parts[0] };
-  } catch (err) { return { success: false, error: err.message || String(err) }; }
-}
-
-function _completarSesionAdminGitHub_(email, challengeId, proof) {
-  try {
-    var properties = _authProperties_();
-    var challengeKey = "GHP_ADMIN_CHALLENGE_" + _authSha256Hex_(String(challengeId || ""));
-    var cache = CacheService.getScriptCache();
-    var lock = LockService.getScriptLock();
-    lock.waitLock(5000);
-    var challengeJson;
-    try {
-      challengeJson = cache.get(challengeKey);
-      cache.remove(challengeKey);
-    } finally {
-      lock.releaseLock();
-    }
-    if (!challengeJson) throw new Error("El intento de inicio de sesión expiró. Intenta nuevamente.");
-    var challenge = JSON.parse(challengeJson);
-    var normalizedEmail = String(email || "").trim().toLowerCase();
-    if (challenge.email !== normalizedEmail) throw new Error("El intento de inicio de sesión expiró o no es válido.");
-    var user = _getActiveAdminByEmail_(normalizedEmail);
-    var credential = String(properties.getProperty(_adminCredentialKey_(user.email)) || "").split(":");
-    if (credential.length !== 2 || !/^[a-f0-9]{64}$/i.test(credential[1])) throw new Error("La credencial de acceso no está configurada.");
-    var keyBytes = credential[1].match(/.{2}/g).map(function(hex) { return parseInt(hex, 16); });
-    var expected = Utilities.computeHmacSha256Signature(challenge.nonce, keyBytes)
-      .map(function(byte) { return (byte < 0 ? byte + 256 : byte).toString(16).padStart(2, "0"); }).join("");
-    var supplied = String(proof || "").toLowerCase();
-    var mismatch = expected.length ^ supplied.length;
-    for (var i = 0; i < Math.max(expected.length, supplied.length); i++) mismatch |= (expected.charCodeAt(i) || 0) ^ (supplied.charCodeAt(i) || 0);
-    if (mismatch !== 0) throw new Error("Credenciales inválidas o cuenta no autorizada.");
-    var existingProperties = properties.getProperties();
-    Object.keys(existingProperties).forEach(function(key) {
-      if (key.indexOf("GHP_ADMIN_SESSION_") !== 0) return;
-      try {
-        var existingSession = JSON.parse(existingProperties[key]);
-        if (!existingSession.expiresAt || Number(existingSession.expiresAt) <= Date.now()) properties.deleteProperty(key);
-      } catch (err) { properties.deleteProperty(key); }
-    });
-    var token = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
-    var expiresAt = Date.now() + 15 * 60 * 1000;
-    properties.setProperty("GHP_ADMIN_SESSION_" + _authSha256Hex_(token), JSON.stringify({ email: user.email, expiresAt: expiresAt, credentialVersion: credential[1] }));
-    return { success: true, token: token, email: user.email, role: "admin", expiresAt: expiresAt };
-  } catch (err) { return { success: false, error: err.message || String(err) }; }
-}
-
-function validarSesionAdminGitHub(sessionToken) {
-  try {
-    var user = sessionToken ? _getAdminSessionUser_(sessionToken) : _requireAdminUser_();
-    return { success: true, email: user.email, role: "admin" };
-  } catch (err) { return { success: false, error: err.message || String(err) }; }
-}
-
-function cerrarSesionAdminGitHub(sessionToken) {
-  var token = String(sessionToken || "").trim();
-  if (token) _authProperties_().deleteProperty("GHP_ADMIN_SESSION_" + _authSha256Hex_(token));
-  return { success: true };
-}
-
-function configurarCredencialAdminGitHub_() {
-  var actor = _requireAdminUser_();
+function _removeLegacyAuthProperties_() {
   var properties = _authProperties_();
-  var target = String(properties.getProperty("GHP_SETUP_ADMIN_EMAIL") || "").trim().toLowerCase();
-  var code = String(properties.getProperty("GHP_SETUP_ADMIN_CODE") || "");
-  if (target !== actor.email) throw new Error("Configura el correo del administrador activo en GHP_SETUP_ADMIN_EMAIL.");
-  if (code.length < 32) throw new Error("GHP_SETUP_ADMIN_CODE debe contener un código aleatorio de al menos 32 caracteres.");
-  _getActiveAdminByEmail_(target);
-  var salt = Utilities.getUuid() + Utilities.getUuid();
-  properties.setProperty(_adminCredentialKey_(target), salt + ":" + _authSha256Hex_(salt + ":" + code));
-  properties.deleteProperty("GHP_SETUP_ADMIN_CODE");
-  properties.deleteProperty("GHP_SETUP_ADMIN_EMAIL");
+  var values = properties.getProperties();
+  var legacyPrefixes = ["GHP_SESSION_", "GHP_ADMIN_SESSION_", "GHP_ADMIN_CREDENTIAL_"];
+  var legacyKeys = ["GHP_GOOGLE_OAUTH_CLIENT_ID", "GHP_GOOGLE_OAUTH_CLIENT_SECRET", "GAS_GOOGLE_CLIENT_ID", "GAS_GOOGLE_CLIENT_SECRET", "GHP_SETUP_ADMIN_EMAIL", "GHP_SETUP_ADMIN_CODE"];
+  Object.keys(values).forEach(function(key) {
+    if (legacyKeys.indexOf(key) !== -1 || legacyPrefixes.some(function(prefix) { return key.indexOf(prefix) === 0; })) properties.deleteProperty(key);
+  });
+}
+
+function iniciarSesionAplicacion(email) {
+  try {
+    var properties = _authProperties_();
+    var user = null;
+    try { user = _getAuthorizedUserByEmail_(email); } catch (err) { user = null; }
+    if (!user) throw new Error("El correo no está registrado o no está activo.");
+
+    var currentProperties = properties.getProperties();
+    Object.keys(currentProperties).forEach(function(key) {
+      if (key.indexOf("APP_SESSION_") !== 0) return;
+      try {
+        var session = JSON.parse(currentProperties[key]);
+        if (!session.expiresAt || Number(session.expiresAt) <= Date.now()) properties.deleteProperty(key);
+      } catch (err) { properties.deleteProperty(key); }
+    });
+    _removeLegacyAuthProperties_();
+    var token = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+    var expiresAt = Date.now() + 8 * 60 * 60 * 1000;
+    properties.setProperty("APP_SESSION_" + _authSha256Hex_(token), JSON.stringify({ email: user.email, expiresAt: expiresAt }));
+    return { success: true, token: token, email: user.email, role: user.role, expiresAt: expiresAt };
+  } catch (err) { return { success: false, error: err.message || String(err) }; }
+}
+
+function cerrarSesionAplicacion(sessionToken) {
+  var token = String(sessionToken || "").trim();
+  if (token) _authProperties_().deleteProperty("APP_SESSION_" + _authSha256Hex_(token));
   return { success: true };
 }
 
@@ -276,7 +141,7 @@ function _hasUserModuleAccess_(user, moduleName) {
 }
 
 function _requireAnyModuleUser_(moduleNames, sessionToken) {
-  var user = sessionToken ? _getSessionUser_(sessionToken) : _requireAuthenticatedUser_();
+  var user = _getSessionUser_(sessionToken);
   if (user.role === "admin") return user;
   if (!Array.isArray(moduleNames) || !moduleNames.some(function(name) { return _hasUserModuleAccess_(user, name); })) {
     throw new Error("Acceso denegado al módulo solicitado.");
@@ -284,13 +149,13 @@ function _requireAnyModuleUser_(moduleNames, sessionToken) {
   return user;
 }
 
-function _requireModuleUser_(moduleName) {
-  return _requireAnyModuleUser_([moduleName]);
+function _requireModuleUser_(moduleName, sessionToken) {
+  return _requireAnyModuleUser_([moduleName], sessionToken);
 }
 
 function getCurrentUserRole(sessionToken) {
   try {
-    var user = sessionToken ? _getSessionUser_(sessionToken) : _getAuthenticatedUser_();
+    var user = _getSessionUser_(sessionToken);
     return { success: true, registered: true, active: true, email: user.email, role: user.role, permissions: user.permissions };
   } catch (err) {
     return { success: false, registered: false, active: false, email: "", role: "visitor", permissions: { Modulo_Dashboard: "No", Modulo_POS: "No", Modulo_MapaLotes: "No", Modulo_AnalisisSeguimiento: "No" }, error: err.message };
@@ -299,7 +164,7 @@ function getCurrentUserRole(sessionToken) {
 
 function verificarAccesoUsuario(sessionToken) {
   try {
-    var user = sessionToken ? _getSessionUser_(sessionToken) : _requireAuthenticatedUser_();
+    var user = _getSessionUser_(sessionToken);
     return { success: true, autorizado: true, email: user.email, role: user.role, permissions: user.permissions };
   } catch (err) {
     return { success: false, autorizado: false, email: "", role: "denied", permissions: {}, error: err.message };
@@ -335,7 +200,7 @@ function obtenerListaUsuarios(sessionToken) {
         id: columns.id >= 0 ? row[columns.id] : "",
         email: row[columns.email],
         nombre: columns.name >= 0 ? row[columns.name] : "",
-        rol: String(row[columns.role] || "visitor").trim().toLowerCase() === "view" ? "visitor" : String(row[columns.role] || "visitor").trim().toLowerCase(),
+        rol: String(row[columns.role] || "").trim().toLowerCase(),
         estado: String(row[columns.status] || "INACTIVO").trim().toUpperCase(),
         moduloDashboard: columns.dashboard >= 0 ? row[columns.dashboard] : "No",
         moduloPOS: columns.pos >= 0 ? row[columns.pos] : "No",
@@ -353,7 +218,6 @@ function guardarUsuario(datos, sessionToken) {
     if (!datos || typeof datos !== "object") throw new Error("Los datos del usuario no son válidos.");
     var email = String(datos.email || datos.Email || datos.Correo_Electronico || "").trim().toLowerCase();
     var role = String(datos.rol || datos.Rol || "visitor").trim().toLowerCase();
-    if (role === "view") role = "visitor";
     var status = String(datos.estado || datos.Estado || "ACTIVO").trim().toUpperCase();
     if (!email || (role !== "admin" && role !== "visitor") || (status !== "ACTIVO" && status !== "INACTIVO")) throw new Error("Correo, rol o estado inválido.");
     if (email === actor.email && (role !== "admin" || status !== "ACTIVO")) throw new Error("No puedes quitarte el rol de administrador ni desactivar tu propia cuenta.");
@@ -429,8 +293,8 @@ var HEADERS_USUARIOS = [
  * @param {string} [providedEmail] Correo opcional enviado desde la vista para verificación
  * @return {Object} Objeto JSON con success, registered, active, email, role y permissions por módulo
  */
-function legacyGetCurrentUserRole_(providedEmail) {
-  return getCurrentUserRole();
+function legacyGetCurrentUserRole_(sessionToken) {
+  return getCurrentUserRole(sessionToken);
   var defaultNoPerms = {
     Modulo_Dashboard: "No",
     Modulo_POS: "No",
@@ -471,7 +335,7 @@ function legacyGetCurrentUserRole_(providedEmail) {
       }
     }
     if (typeof asegurarColumnas === "function") {
-      asegurarColumnas(sheet, HEADERS_USUARIOS);
+      asegurarColumnas(sheet, HEADERS_USUARIOS, sessionToken);
     }
 
     // 1. Obtener correo del usuario activo de Google
@@ -616,8 +480,8 @@ function legacyGetCurrentUserRole_(providedEmail) {
 /**
  * Helper estricto de validación backend.
  */
-function legacyVerificarAccesoUsuario_(emailOpcional) {
-  var roleInfo = getCurrentUserRole(emailOpcional);
+function legacyVerificarAccesoUsuario_(sessionToken) {
+  var roleInfo = getCurrentUserRole(sessionToken);
   if (roleInfo && roleInfo.registered && roleInfo.active && roleInfo.email) {
     return {
       autorizado: true,
@@ -642,8 +506,9 @@ function legacyVerificarAccesoUsuario_(emailOpcional) {
 /**
  * Obtiene la lista completa de usuarios registrados en la hoja Usuarios_Autorizados.
  */
-function legacyObtenerListaUsuarios_() {
+function legacyObtenerListaUsuarios_(sessionToken) {
   try {
+    _requireAdminUser_(sessionToken);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     if (!ss) return { success: false, error: "No se pudo obtener la hoja de cálculo activa." };
 
@@ -694,8 +559,9 @@ function legacyObtenerListaUsuarios_() {
 /**
  * Agrega o actualiza un usuario en la hoja Usuarios_Autorizados.
  */
-function legacyGuardarUsuario_(datos) {
+function legacyGuardarUsuario_(datos, sessionToken) {
   try {
+    _requireAdminUser_(sessionToken);
     var email = datos.email || datos.Email || datos.Correo_Electronico || "";
     var nombre = datos.nombre || datos.Nombre || (email ? email.split('@')[0] : "");
     var rol = (datos.rol || datos.Rol || "view").toLowerCase() === "admin" ? "admin" : "view";
@@ -718,7 +584,7 @@ function legacyGuardarUsuario_(datos) {
       sheet.appendRow(HEADERS_USUARIOS);
     }
     if (typeof asegurarColumnas === "function") {
-      asegurarColumnas(sheet, HEADERS_USUARIOS);
+      asegurarColumnas(sheet, HEADERS_USUARIOS, sessionToken);
     }
 
     var lastRow = sheet.getLastRow();
@@ -784,8 +650,9 @@ function legacyGuardarUsuario_(datos) {
 /**
  * Elimina un usuario de la hoja Usuarios_Autorizados por correo electrónico.
  */
-function legacyEliminarUsuario_(email) {
+function legacyEliminarUsuario_(email, sessionToken) {
   try {
+    _requireAdminUser_(sessionToken);
     var targetEmail = String(email || "").trim().toLowerCase();
     if (!targetEmail) return { success: false, error: "Especifica un correo válido." };
 
