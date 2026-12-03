@@ -3920,59 +3920,77 @@ function updateConfigHeader() {
             event.preventDefault();
             const alertDiv = document.getElementById("configAlert");
             const alertMsg = document.getElementById("configAlertMsg");
+            const alertSvg = alertDiv ? alertDiv.querySelector("svg") : null;
+            const alertPath = alertSvg ? alertSvg.querySelector("path") : null;
+            
             if (alertDiv) alertDiv.classList.add("hidden");
 
             const columna = document.getElementById("configColumna").value;
             const nuevoValor = (document.getElementById("configNuevoValor").value || "").trim();
 
             if (!columna || !nuevoValor) {
-                alert("Por favor, completa todos los campos.");
+                if (alertDiv && alertMsg) {
+                    alertDiv.classList.remove("hidden");
+                    alertDiv.classList.add("bg-red-50", "border-red-200", "text-red-800");
+                    alertDiv.classList.remove("bg-emerald-50", "border-emerald-200", "text-emerald-800");
+                    if (alertPath) alertPath.setAttribute("d", "M6 18L18 6M6 6l12 12");
+                    alertMsg.textContent = "Por favor, completa todos los campos.";
+                } else {
+                    alert("Por favor, completa todos los campos.");
+                }
                 return;
             }
 
             showLoader(true);
 
-            if (typeof google === 'undefined' || !google.script || !google.script.run) {
-                // Local / Simulation Mode
-                setTimeout(() => {
-                    if (!rawData.configuracion) rawData.configuracion = [];
-                    
-                    const newObj = { Parametro: "", Valor: "" };
-                    newObj[columna] = nuevoValor;
-                    
-                    (rawData.configuracion || []).push(newObj);
-                    
-                    populateDropdowns();
+            callAppsScript("agregarItemConfig", [columna, nuevoValor])
+                .then((response) => {
                     showLoader(false);
-                    document.getElementById("addConfigForm").reset();
-                    
-                    alert("¡Información registrada con éxito!");
-                }, 1000);
-            } else {
-                // Production Mode with Google Sheets
-                google.script.run
-                    .withSuccessHandler(function(response) {
-                        showLoader(false);
-                        if (response && response.success) {
-                            if (!rawData.configuracion) rawData.configuracion = [];
-                            
-                            const newObj = { Parametro: "", Valor: "" };
-                            newObj[columna] = nuevoValor;
-                            (rawData.configuracion || []).push(newObj);
-                            
-                            populateDropdowns();
-                            document.getElementById("addConfigForm").reset();
-                            alert("¡Información registrada con éxito!");
-                        } else {
-                            alert("Error: " + (response ? response.error : "Error de respuesta."));
+                    if (response && response.success) {
+                        if (!rawData.configuracion) rawData.configuracion = [];
+                        
+                        const newObj = { Parametro: "", Valor: "" };
+                        newObj[columna] = nuevoValor;
+                        (rawData.configuracion || []).push(newObj);
+                        
+                        populateDropdowns();
+                        
+                        const form = document.getElementById("addConfigForm");
+                        if (form) form.reset();
+                        
+                        if (alertDiv && alertMsg) {
+                            alertDiv.classList.remove("hidden", "bg-red-50", "border-red-200", "text-red-800");
+                            alertDiv.classList.add("bg-emerald-50", "border-emerald-200", "text-emerald-800");
+                            if (alertPath) alertPath.setAttribute("d", "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z");
+                            alertMsg.textContent = "✓ Ítem agregado exitosamente. Aparecerá en los selectores de inmediato.";
+                            setTimeout(() => {
+                                if (alertDiv) alertDiv.classList.add("hidden");
+                            }, 3500);
                         }
-                    })
-                    .withFailureHandler(function(err) {
-                        showLoader(false);
-                        alert("Error de red: " + err.toString());
-                    })
-                    .agregarItemConfig(columna, nuevoValor);
-            }
+                    } else {
+                        const errorMsg = response && response.error ? response.error : "Error de respuesta del servidor.";
+                        if (alertDiv && alertMsg) {
+                            alertDiv.classList.remove("hidden", "bg-emerald-50", "border-emerald-200", "text-emerald-800");
+                            alertDiv.classList.add("bg-red-50", "border-red-200", "text-red-800");
+                            if (alertPath) alertPath.setAttribute("d", "M6 18L18 6M6 6l12 12");
+                            alertMsg.textContent = "✗ Error: " + errorMsg;
+                        } else {
+                            alert("Error: " + errorMsg);
+                        }
+                    }
+                })
+                .catch((error) => {
+                    showLoader(false);
+                    const errorMsg = error.message || error.toString();
+                    if (alertDiv && alertMsg) {
+                        alertDiv.classList.remove("hidden", "bg-emerald-50", "border-emerald-200", "text-emerald-800");
+                        alertDiv.classList.add("bg-red-50", "border-red-200", "text-red-800");
+                        if (alertPath) alertPath.setAttribute("d", "M6 18L18 6M6 6l12 12");
+                        alertMsg.textContent = "✗ Error de red: " + errorMsg;
+                    } else {
+                        alert("Error de red: " + errorMsg);
+                    }
+                });
         }
 
         function renderCajaGeneralModule() {
