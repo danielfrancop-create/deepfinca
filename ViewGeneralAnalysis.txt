@@ -95,7 +95,19 @@
 #genAnalysisSummary, #genAnalysisAlerts {
     white-space: pre-wrap;
     word-break: break-word;
-    line-height: 1.6;
+    line-height: 1.8;
+    padding: 0 0 1rem 0;
+}
+
+#genAnalysisSummary p, #genAnalysisAlerts p {
+    line-height: 1.8;
+    margin-bottom: 0.75rem;
+}
+
+#genAnalysisSummary div, #genAnalysisAlerts div {
+    line-height: 1.8;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0;
 }
 
 /* Table Styling */
@@ -122,11 +134,12 @@
 }
 
 #genAnalysisByLote table th, #genAnalysisByCiclo table th {
-    padding: 10px 8px;
+    padding: 12px 10px;
     text-align: left;
     font-weight: 600;
     color: #1f2937;
     border-right: 1px solid #e5e7eb;
+    line-height: 1.6;
 }
 
 .dark #genAnalysisByLote table th, .dark #genAnalysisByCiclo table th {
@@ -135,9 +148,10 @@
 }
 
 #genAnalysisByLote table td, #genAnalysisByCiclo table td {
-    padding: 8px;
+    padding: 10px;
     border-right: 1px solid #e5e7eb;
     text-align: left;
+    line-height: 1.6;
 }
 
 .dark #genAnalysisByLote table td, .dark #genAnalysisByCiclo table td {
@@ -178,7 +192,8 @@
     padding-right: 1rem;
     border-radius: 0.5rem;
     background-color: rgba(0, 0, 0, 0.02);
-    margin: 10px 0;
+    line-height: 1.8;
+    margin-bottom: 0.75rem;
 }
 
 .dark #genAnalysisByLote > div, .dark #genAnalysisByCiclo > div {
@@ -195,9 +210,9 @@
 
 #genAnalysisByLote > div p, #genAnalysisByCiclo > div p,
 #genAnalysisByLote > div div, #genAnalysisByCiclo > div div {
-    margin: 0.25rem 0;
+    margin: 0.5rem 0;
     font-size: 0.95rem;
-    line-height: 1.5;
+    line-height: 1.8;
 }
 
 #genAnalysisByLote > div strong, #genAnalysisByCiclo > div strong {
