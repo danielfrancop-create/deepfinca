@@ -6778,8 +6778,14 @@ function updateConfigHeader() {
                 return;
             }
 
+            if (typeof window.jsPDF === 'undefined') {
+                alert("La librería jsPDF no está disponible. Por favor, recarga la página.");
+                return;
+            }
+
             try {
-                const doc = new jsPDF({
+                const jsPDFConstructor = window.jsPDF.jsPDF || window.jsPDF;
+                const doc = new jsPDFConstructor({
                     orientation: 'portrait',
                     unit: 'mm',
                     format: 'a4'
