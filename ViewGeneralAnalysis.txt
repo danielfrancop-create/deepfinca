@@ -98,6 +98,78 @@
     line-height: 1.6;
 }
 
+/* Table Styling */
+#genAnalysisByLote table, #genAnalysisByCiclo table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 15px 0;
+    font-size: 0.95rem;
+    background-color: white;
+}
+
+.dark #genAnalysisByLote table, .dark #genAnalysisByCiclo table {
+    background-color: rgba(15, 23, 42, 0.5);
+}
+
+#genAnalysisByLote table thead, #genAnalysisByCiclo table thead {
+    background-color: #f3f4f6;
+    border-bottom: 2px solid #d1d5db;
+}
+
+.dark #genAnalysisByLote table thead, .dark #genAnalysisByCiclo table thead {
+    background-color: rgba(100, 116, 139, 0.2);
+    border-bottom: 2px solid #64748b;
+}
+
+#genAnalysisByLote table th, #genAnalysisByCiclo table th {
+    padding: 10px 8px;
+    text-align: left;
+    font-weight: 600;
+    color: #1f2937;
+    border-right: 1px solid #e5e7eb;
+}
+
+.dark #genAnalysisByLote table th, .dark #genAnalysisByCiclo table th {
+    color: #e2e8f0;
+    border-right: 1px solid #475569;
+}
+
+#genAnalysisByLote table td, #genAnalysisByCiclo table td {
+    padding: 8px;
+    border-right: 1px solid #e5e7eb;
+    text-align: left;
+}
+
+.dark #genAnalysisByLote table td, .dark #genAnalysisByCiclo table td {
+    color: #cbd5e1;
+    border-right: 1px solid #475569;
+}
+
+#genAnalysisByLote table tbody tr, #genAnalysisByCiclo table tbody tr {
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.dark #genAnalysisByLote table tbody tr, .dark #genAnalysisByCiclo table tbody tr {
+    border-bottom: 1px solid #475569;
+}
+
+#genAnalysisByLote table tbody tr:nth-child(odd), #genAnalysisByCiclo table tbody tr:nth-child(odd) {
+    background-color: #fafafa;
+}
+
+.dark #genAnalysisByLote table tbody tr:nth-child(odd), .dark #genAnalysisByCiclo table tbody tr:nth-child(odd) {
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+#genAnalysisByLote table tbody tr:hover, #genAnalysisByCiclo table tbody tr:hover {
+    background-color: #f3f4f6;
+}
+
+.dark #genAnalysisByLote table tbody tr:hover, .dark #genAnalysisByCiclo table tbody tr:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+/* Paragraph and list styling */
 #genAnalysisByLote > div, #genAnalysisByCiclo > div {
     border-left: 4px solid;
     padding-left: 1rem;
@@ -106,6 +178,7 @@
     padding-right: 1rem;
     border-radius: 0.5rem;
     background-color: rgba(0, 0, 0, 0.02);
+    margin: 10px 0;
 }
 
 .dark #genAnalysisByLote > div, .dark #genAnalysisByCiclo > div {
@@ -120,7 +193,8 @@
     border-color: #0891b2;
 }
 
-#genAnalysisByLote > div p, #genAnalysisByCiclo > div p {
+#genAnalysisByLote > div p, #genAnalysisByCiclo > div p,
+#genAnalysisByLote > div div, #genAnalysisByCiclo > div div {
     margin: 0.25rem 0;
     font-size: 0.95rem;
     line-height: 1.5;
@@ -129,5 +203,17 @@
 #genAnalysisByLote > div strong, #genAnalysisByCiclo > div strong {
     color: inherit;
     font-weight: 600;
+}
+
+@media print {
+    #genAnalysisByLote table, #genAnalysisByCiclo table {
+        page-break-inside: avoid;
+    }
+    #genAnalysisByLote table tbody tr, #genAnalysisByCiclo table tbody tr {
+        page-break-inside: avoid;
+    }
+    #genAnalysisByLote > div, #genAnalysisByCiclo > div {
+        page-break-inside: avoid;
+    }
 }
 </style>
