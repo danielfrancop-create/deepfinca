@@ -6656,22 +6656,22 @@ function updateConfigHeader() {
 
             const summaryEl = document.getElementById("genAnalysisSummary");
             if (summaryEl) {
-                summaryEl.textContent = sections.summary || "Resumen no disponible";
+                summaryEl.innerHTML = formatAnalysisSection(sections.summary || "Resumen no disponible", "RESUMEN");
             }
 
             const byLoteEl = document.getElementById("genAnalysisByLote");
             if (byLoteEl) {
-                byLoteEl.innerHTML = formatAnalysisSection(sections.byLote || "Sin análisis por lote");
+                byLoteEl.innerHTML = formatAnalysisSection(sections.byLote || "Sin análisis por lote", "LOTE");
             }
 
             const byCicloEl = document.getElementById("genAnalysisByCiclo");
             if (byCicloEl) {
-                byCicloEl.innerHTML = formatAnalysisSection(sections.byCiclo || "Sin análisis por ciclo");
+                byCicloEl.innerHTML = formatAnalysisSection(sections.byCiclo || "Sin análisis por ciclo", "CICLO");
             }
 
             const alertsEl = document.getElementById("genAnalysisAlerts");
             if (alertsEl) {
-                alertsEl.textContent = sections.alerts || "Sin alertas relevantes";
+                alertsEl.innerHTML = formatAnalysisSection(sections.alerts || "Sin alertas relevantes", "ALERTAS");
             }
 
             const timestampEl = document.getElementById("genAnalysisTimestamp");
@@ -6837,7 +6837,7 @@ function updateConfigHeader() {
             return result.join('\n').trim();
         }
 
-        function formatMarkdownTable(text) {
+        function formatMarkdownTable(text, sectionTitle = '') {
             const lines = text.split('\n').filter(l => l.trim());
             const tableRegex = /^.+\|.+/;
             let inTable = false;
@@ -6856,26 +6856,53 @@ function updateConfigHeader() {
                     tableLines.push(line);
                 } else {
                     if (inTable && tableLines.length > 0) {
-                        const tableHtml = convertTableToHtml(tableLines);
+                        const tableHtml = convertTableToHtml(tableLines, sectionTitle);
                         if (tableHtml) result.push(tableHtml);
                         tableLines = [];
                         inTable = false;
                     }
                     if (line.trim()) {
-                        result.push(`<p style="margin: 8px 0; line-height: 1.5;">${line}</p>`);
+                        result.push(`<p style="margin: 10px 0; line-height: 1.6;">${line}</p>`);
                     }
                 }
             }
             
             if (inTable && tableLines.length > 0) {
-                const tableHtml = convertTableToHtml(tableLines);
+                const tableHtml = convertTableToHtml(tableLines, sectionTitle);
                 if (tableHtml) result.push(tableHtml);
             }
             
             return result.join('');
         }
 
-        function convertTableToHtml(lines) {
+        function formatCurrency(text) {
+            if (!text) return text;
+            
+            // Extract numeric value - handle COP prefix and percentage
+            const cleanText = text.replace(/COP\s*/gi, '').trim();
+            
+            // If it ends with %, it's a percentage - keep as is
+            if (cleanText.endsWith('%')) {
+                return text;
+            }
+            
+            // Try to parse as a number
+            const numStr = cleanText.replace(/[,.\s]/g, '').replace(/^[\-+]/, (match) => match === '-' ? '-' : '');
+            const num = parseFloat(numStr);
+            
+            if (isNaN(num)) return text;
+            
+            // Format as currency: $ 6.152.500
+            if (num === Math.floor(num)) {
+                // Integer - no decimal places
+                return '$ ' + Math.floor(num).toLocaleString('es-CO');
+            } else {
+                // Has decimals
+                return '$ ' + num.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            }
+        }
+
+        function convertTableToHtml(lines, sectionTitle = '') {
             if (!lines || lines.length === 0) return '';
             
             // Remove pipe characters and split by remaining pipes
@@ -6919,6 +6946,12 @@ function updateConfigHeader() {
             
             if (dataRows.length === 0) return '';
             
+            // Determine if this is a cycle analysis table (needs currency formatting)
+            const isCycleTable = sectionTitle.includes('CICLO') || sectionTitle.includes('ciclo');
+            const currencyColumns = isCycleTable 
+                ? ['Gastos', 'Ingresos', 'Margen', 'Cartera']
+                : ['Gastos', 'Ingresos', 'Margen', 'Cartera'];
+            
             // Build table HTML
             let html = '<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 11px; background: white;">';
             
@@ -6926,7 +6959,7 @@ function updateConfigHeader() {
             html += '<thead style="background-color: #f3f4f6; border-bottom: 2px solid #d1d5db;">';
             html += '<tr style="page-break-inside: avoid;">';
             headerCells.forEach(cell => {
-                html += `<th style="padding: 10px 8px; text-align: left; font-weight: 600; color: #1f2937; border: 1px solid #d1d5db; word-break: break-word;">${escapeHtml(cell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</th>`;
+                html += `<th style="padding: 12px 10px; text-align: left; font-weight: 600; color: #1f2937; border: 1px solid #d1d5db; word-break: break-word; line-height: 1.6;">${escapeHtml(cell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</th>`;
             });
             html += '</tr></thead>';
             
@@ -6939,10 +6972,26 @@ function updateConfigHeader() {
                 row.forEach((cell, cellIdx) => {
                     // Detect if cell is numeric
                     const cellText = cell.replace(/<strong>|<\/strong>/g, '');
-                    const isNumeric = /^[0-9\s,.\-+%]*$/.test(cellText.replace(/COP/gi, '').trim()) && cellText.trim().length > 0;
+                    const headerText = escapeHtml(headerCells[cellIdx]).replace(/<strong>|<\/strong>/g, '');
+                    
+                    // Check if this column needs currency formatting (Gastos, Ingresos, Margen, Cartera)
+                    const needsCurrency = isCycleTable && 
+                        (headerText.includes('Gastos') || 
+                         headerText.includes('Ingresos') || 
+                         headerText.includes('Margen') || 
+                         headerText.includes('Cartera')) &&
+                        !cellText.includes('%');
+                    
+                    // Format cell value
+                    let formattedCell = cellText;
+                    if (needsCurrency && /^[0-9\s,.\-+]*$/.test(cellText)) {
+                        formattedCell = formatCurrency(cellText);
+                    }
+                    
+                    const isNumeric = /^[0-9\s,.\-+%$]*$/.test(cellText.replace(/COP|%|\$/g, '').trim()) && cellText.trim().length > 0;
                     const align = isNumeric ? 'right' : 'left';
                     
-                    html += `<td style="padding: 8px; text-align: ${align}; border: 1px solid #e5e7eb; word-break: break-word;">${escapeHtml(cell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</td>`;
+                    html += `<td style="padding: 10px 12px; text-align: ${align}; border: 1px solid #e5e7eb; word-break: break-word; line-height: 1.6;">${escapeHtml(formattedCell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</td>`;
                 });
                 html += '</tr>';
             });
@@ -6951,7 +7000,7 @@ function updateConfigHeader() {
             return html;
         }
 
-        function formatAnalysisSection(text) {
+        function formatAnalysisSection(text, sectionTitle = '') {
             if (!text) return '';
             
             // Clean the text first (removes orphaned words, converts markdown bold)
@@ -6959,7 +7008,7 @@ function updateConfigHeader() {
             
             // Try to parse markdown tables
             if (text.includes('|')) {
-                return formatMarkdownTable(text);
+                return formatMarkdownTable(text, sectionTitle);
             }
             
             // Fallback: format as paragraphs/lists with proper formatting
@@ -6976,21 +7025,21 @@ function updateConfigHeader() {
                     
                     // Check if it's a list item
                     if (/^[-•*]/.test(trimmed)) {
-                        return `<div style="margin: 6px 0; padding-left: 15px; line-height: 1.5;">${processed}</div>`;
+                        return `<div style="margin: 10px 0; padding-left: 15px; line-height: 1.8;">${processed}</div>`;
                     }
                     
                     // Check if it's a numbered item
                     if (/^\d+\./.test(trimmed)) {
-                        return `<div style="margin: 6px 0; padding-left: 15px; line-height: 1.5;">${processed}</div>`;
+                        return `<div style="margin: 10px 0; padding-left: 15px; line-height: 1.8;">${processed}</div>`;
                     }
                     
                     // Check if it's a labeled item (ends with colon)
                     if (trimmed.endsWith(':') && trimmed.length < 60) {
-                        return `<div style="margin: 10px 0 4px 0; font-weight: bold; color: #1f2937;">${processed}</div>`;
+                        return `<div style="margin: 12px 0 6px 0; font-weight: bold; color: #1f2937; line-height: 1.8;">${processed}</div>`;
                     }
                     
                     // Regular paragraph
-                    return `<div style="margin: 6px 0; line-height: 1.5;">${processed}</div>`;
+                    return `<div style="margin: 10px 0; line-height: 1.8;">${processed}</div>`;
                 })
                 .join('');
         }
@@ -7059,7 +7108,7 @@ function updateConfigHeader() {
                                 const withBold = line
                                     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
                                     .replace(/__(.+?)__/g, '<strong>$1</strong>');
-                                return `<p style="margin: 6px 0; line-height: 1.4;">${withBold}</p>`;
+                                return `<p style="margin: 8px 0; line-height: 1.8;">${withBold}</p>`;
                             })
                             .join('');
                     }
@@ -7067,7 +7116,7 @@ function updateConfigHeader() {
                     return `
                         <div style="page-break-inside: avoid; margin-top: 20px; margin-bottom: 10px;">
                             <h2 style="font-size: 14px; font-weight: bold; color: #16a34a; margin: 0 0 10px 0; border-bottom: 2px solid #16a34a; padding-bottom: 5px; page-break-after: avoid;">${escapeHtml(title)}</h2>
-                            <div style="font-size: 10px;">
+                            <div style="font-size: 11px; line-height: 1.8;">
                                 ${formattedContent}
                             </div>
                         </div>
@@ -7114,22 +7163,29 @@ function updateConfigHeader() {
                     }
                     th, td {
                         border: 1px solid #d1d5db;
-                        padding: 8px;
+                        padding: 10px 12px;
                         text-align: left;
                         word-break: break-word;
+                        line-height: 1.6;
                     }
                     th {
                         background-color: #f3f4f6;
                         font-weight: bold;
+                        padding: 12px 12px;
                     }
                     tbody tr:nth-child(even) {
                         background-color: #f9fafb;
                     }
                     h2 {
                         page-break-after: avoid;
+                        line-height: 1.6;
                     }
                     p {
-                        margin: 6px 0;
+                        margin: 8px 0;
+                        line-height: 1.8;
+                    }
+                    div {
+                        line-height: 1.8;
                     }
                     strong {
                         font-weight: bold;
