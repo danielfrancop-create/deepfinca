@@ -271,7 +271,9 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
 
         let offlineSyncPromise = null;
         function syncOfflineData(automatic) {
-            if (offlineSyncPromise) return offlineSyncPromise;
+            if (offlineSyncPromise) {
+                return automatic === true ? offlineSyncPromise : offlineSyncPromise.then(() => syncOfflineData(false));
+            }
             offlineSyncPromise = runOfflineSync(automatic === true).finally(() => { offlineSyncPromise = null; });
             return offlineSyncPromise;
         }
@@ -304,11 +306,15 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
 
             let syncedCount = 0;
             let unconfirmedCycleClosures = 0;
+            let syncError = "";
             window.__fincaOfflineSyncInProgress = true;
             for (const item of pending) {
                 try {
                     if (!await preparePendingRecord(item)) continue;
-                    if (getAppSessionToken() !== sessionToken || !isUserActive || !isUserRegistered || currentUserRole !== "admin") break;
+                    if (getAppSessionToken() !== sessionToken || !isUserActive || !isUserRegistered || currentUserRole !== "admin") {
+                        syncError = "La sesión cambió durante la sincronización.";
+                        break;
+                    }
                     const isPhoto = item.tipo === 'fotosLotes' || item.tipo === 'foto';
                     const response = isPhoto
                         ? await callAppsScript("guardarFotoLote", [item.record], { isBackgroundSync: automatic })
@@ -338,6 +344,7 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                     }
                 } catch (err) {
                     console.error("Error sincronizando registro ID:", item.id, err);
+                    syncError = `Registro ${item.id}: ${err && err.message ? err.message : String(err)}`;
                     break;
                 }
             }
@@ -353,10 +360,10 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
 
             if (syncedCount > 0 && !automatic) {
                 const remaining = await getOfflineRecords();
-                alert(`Se sincronizaron ${syncedCount} registro(s).${remaining.length ? ` Quedan ${remaining.length} pendiente(s); revisa la conexión o la sesión.` : ''}${unconfirmedCycleClosures ? ` No se confirmó el cierre de ${unconfirmedCycleClosures} ciclo(s).` : ''}`);
+                alert(`Se sincronizaron ${syncedCount} registro(s).${remaining.length ? ` Quedan ${remaining.length} pendiente(s).` : ''}${syncError ? ` Error: ${syncError}` : ''}${unconfirmedCycleClosures ? ` No se confirmó el cierre de ${unconfirmedCycleClosures} ciclo(s).` : ''}`);
                 refreshCycleData();
             } else if (!automatic && pending.length > 0) {
-                alert("No se pudo sincronizar los registros. Verifica la conexión y la sesión activa.");
+                alert(syncError ? `No se pudieron sincronizar los registros. ${syncError}` : "No se pudo sincronizar los registros pendientes.");
             }
             if (automatic && syncedCount > 0) refreshCycleData();
         }
