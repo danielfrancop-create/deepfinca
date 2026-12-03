@@ -1,12 +1,20 @@
 <div id="generalAnalysisView" class="hidden space-y-6">
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">Analisis General Financiero</h2>
-        <button id="genAnalysisRefreshBtn" onclick="refreshGeneralAnalysis()" class="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-md transition cursor-pointer">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 12H19M4 20v-5h.581"></path>
-            </svg>
-            Generar Analisis
-        </button>
+        <div class="flex gap-2">
+            <button id="genAnalysisRefreshBtn" onclick="refreshGeneralAnalysis()" class="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-md transition cursor-pointer">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 12H19M4 20v-5h.581"></path>
+                </svg>
+                Generar Analisis
+            </button>
+            <button id="genAnalysisDownloadPdfBtn" onclick="downloadGeneralAnalysisPdf()" class="hidden flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-md transition cursor-pointer">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                </svg>
+                Descargar PDF
+            </button>
+        </div>
     </div>
 
     <!-- Loading State -->
