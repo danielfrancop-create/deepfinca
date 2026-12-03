@@ -11,6 +11,7 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
         let currentAuthenticatedEmail = "";
         let pendingAdminSessionAction = null;
         let rawData = null;
+        let generalAnalysisData = null;
 
         function ensureRecordId(record) {
             if (!record.syncId) {
@@ -6643,6 +6644,15 @@ function updateConfigHeader() {
             if (reportEl) reportEl.classList.remove("hidden");
 
             const sections = parseAnalysisResponse(analysisText);
+            
+            generalAnalysisData = {
+                summary: sections.summary,
+                byLote: sections.byLote,
+                byCiclo: sections.byCiclo,
+                alerts: sections.alerts,
+                timestamp: timestamp,
+                fullText: analysisText
+            };
 
             const summaryEl = document.getElementById("genAnalysisSummary");
             if (summaryEl) {
@@ -6669,6 +6679,9 @@ function updateConfigHeader() {
                 const date = new Date(timestamp);
                 timestampEl.textContent = date.toLocaleString('es-CO');
             }
+
+            const pdfBtn = document.getElementById("genAnalysisDownloadPdfBtn");
+            if (pdfBtn) pdfBtn.classList.remove("hidden");
         }
 
         function parseAnalysisResponse(text) {
@@ -6757,6 +6770,75 @@ function updateConfigHeader() {
             if (reportEl) reportEl.classList.add("hidden");
             if (errorTextEl) errorTextEl.textContent = "Error al generar análisis";
             if (errorDetailEl) errorDetailEl.textContent = message;
+        }
+
+        function downloadGeneralAnalysisPdf() {
+            if (!generalAnalysisData) {
+                alert("No hay datos de análisis disponibles para descargar.");
+                return;
+            }
+
+            try {
+                const doc = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: 'a4'
+                });
+
+                const pageWidth = doc.internal.pageSize.getWidth();
+                const pageHeight = doc.internal.pageSize.getHeight();
+                const margin = 15;
+                const lineHeight = 7;
+                let yPosition = margin;
+
+                function addText(text, options = {}) {
+                    const fontSize = options.fontSize || 11;
+                    const fontStyle = options.bold ? 'bold' : 'normal';
+                    const color = options.color || [0, 0, 0];
+                    
+                    doc.setFontSize(fontSize);
+                    doc.setTextColor(...color);
+                    doc.setFont(undefined, fontStyle);
+                    
+                    const lines = doc.splitTextToSize(text, pageWidth - (2 * margin));
+                    doc.text(lines, margin, yPosition);
+                    yPosition += lines.length * lineHeight;
+                }
+
+                function addSection(title, content) {
+                    if (yPosition > pageHeight - margin - 20) {
+                        doc.addPage();
+                        yPosition = margin;
+                    }
+                    addText(title, { fontSize: 14, bold: true, color: [22, 163, 74] });
+                    yPosition += 3;
+                    addText(content || "Sin contenido", { fontSize: 10 });
+                    yPosition += 5;
+                }
+
+                const date = new Date(generalAnalysisData.timestamp);
+                const dateStr = date.toLocaleString('es-CO');
+
+                addText("ANÁLISIS GENERAL FINANCIERO", { fontSize: 16, bold: true, color: [51, 65, 85] });
+                addText("Finca Los Sauces", { fontSize: 11, color: [100, 116, 139] });
+                yPosition += 3;
+                addText("Fecha del Reporte: " + dateStr, { fontSize: 9, color: [100, 116, 139] });
+                yPosition += 8;
+
+                addSection("RESUMEN EJECUTIVO", generalAnalysisData.summary);
+                addSection("ANÁLISIS POR LOTE", generalAnalysisData.byLote);
+                addSection("ANÁLISIS POR CICLO PRODUCTIVO", generalAnalysisData.byCiclo);
+                addSection("RECOMENDACIONES Y ALERTAS", generalAnalysisData.alerts);
+
+                const fileName = "Analisis_Financiero_" + date.getFullYear() + "-" + 
+                                 String(date.getMonth() + 1).padStart(2, '0') + "-" + 
+                                 String(date.getDate()).padStart(2, '0') + ".pdf";
+                
+                doc.save(fileName);
+            } catch (error) {
+                console.error("Error generando PDF:", error);
+                alert("Error al generar PDF: " + error.message);
+            }
         }
 
                function initApp() {
