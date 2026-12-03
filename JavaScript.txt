@@ -6778,35 +6778,76 @@ function updateConfigHeader() {
             // Remove leading/trailing whitespace
             text = text.trim();
             
-            // Remove orphaned markdown separators (lines with only |---|---|)
-            text = text.replace(/^\s*\|?[\-\s|]+\|\s*$/gm, '');
+            // Convert bold markdown (**text**) to HTML <strong> tags
+            text = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            text = text.replace(/__(.+?)__/g, '<strong>$1</strong>');
             
-            // Remove leading pipes from lines that are just pipes
+            // Remove lines that are just separators or orphaned markdown
+            text = text.replace(/^\s*\|?[\-\s|:]+\|\s*$/gm, '');
+            text = text.replace(/^\s*[\-\s|:]+\s*$/gm, '');
+            
+            // Remove lines with just pipes
             text = text.replace(/^\s*\|\s*$/gm, '');
             
-            // Clean up multiple consecutive blank lines
+            // Clean up multiple consecutive blank lines to max 2
             text = text.replace(/\n\n\n+/g, '\n\n');
             
-            // Remove trailing pipes and clean up formatting
-            text = text.split('\n')
-                .map(line => line.replace(/^\s*\|\s+/, '').replace(/\s+\|\s*$/, '').trim())
-                .filter(line => line.length > 0)
-                .join('\n');
+            // Split into lines for processing
+            const lines = text.split('\n');
+            const result = [];
+            let previousWasTable = false;
             
-            return text;
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i];
+                
+                // Check if current line is part of a table
+                const isTableLine = /^\s*\|.+\|?\s*$/.test(line);
+                
+                // If previous was a table header and this is a separator, skip the separator and mark as table
+                if (previousWasTable && /^\s*\|?[\-\s:|]+\|?\s*$/.test(line)) {
+                    previousWasTable = true;
+                    continue;
+                }
+                
+                // If line is a table line, keep it and mark
+                if (isTableLine) {
+                    // Remove leading/trailing pipes
+                    line = line.replace(/^\s*\|\s*/, '').replace(/\s*\|\s*$/, '');
+                    result.push(line);
+                    previousWasTable = true;
+                    continue;
+                }
+                
+                // Skip standalone words that are single words (likely orphaned title words)
+                // But keep short lines if they look like meaningful text
+                if (line.trim().length > 0) {
+                    // Skip if it's a single word all uppercase with length < 15 and previous was not a table
+                    // (likely orphaned section word like "PRODUCTIVO")
+                    if (/^[A-Z\s]+$/.test(line.trim()) && line.trim().split(/\s+/).length === 1 && 
+                        line.trim().length < 15 && !previousWasTable) {
+                        // Skip this line
+                        continue;
+                    }
+                    
+                    result.push(line);
+                    previousWasTable = false;
+                }
+            }
+            
+            return result.join('\n').trim();
         }
 
         function formatMarkdownTable(text) {
-            const lines = text.split('\n');
-            const tableRegex = /^\s*\|(.+)\|?\s*$/;
+            const lines = text.split('\n').filter(l => l.trim());
+            const tableRegex = /^.+\|.+/;
             let inTable = false;
             let tableLines = [];
             let result = [];
             
             for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
+                const line = lines[i].trim();
                 
-                // Check if line is part of markdown table
+                // Check if line looks like a table row (contains pipe)
                 if (tableRegex.test(line)) {
                     if (!inTable) {
                         inTable = true;
@@ -6815,70 +6856,93 @@ function updateConfigHeader() {
                     tableLines.push(line);
                 } else {
                     if (inTable && tableLines.length > 0) {
-                        // Convert accumulated table lines to HTML
-                        result.push(convertTableToHtml(tableLines));
+                        const tableHtml = convertTableToHtml(tableLines);
+                        if (tableHtml) result.push(tableHtml);
                         tableLines = [];
                         inTable = false;
                     }
                     if (line.trim()) {
-                        result.push(`<p>${escapeHtml(line.trim())}</p>`);
+                        result.push(`<p style="margin: 8px 0; line-height: 1.5;">${line}</p>`);
                     }
                 }
             }
             
-            // Handle remaining table
             if (inTable && tableLines.length > 0) {
-                result.push(convertTableToHtml(tableLines));
+                const tableHtml = convertTableToHtml(tableLines);
+                if (tableHtml) result.push(tableHtml);
             }
             
             return result.join('');
         }
 
         function convertTableToHtml(lines) {
-            if (lines.length < 2) return '';
+            if (!lines || lines.length === 0) return '';
             
-            // Parse header row
-            const headerCells = lines[0]
-                .split('|')
+            // Remove pipe characters and split by remaining pipes
+            const cleanLines = lines.map(line => 
+                line.replace(/^\s*\|\s*/, '').replace(/\s*\|\s*$/, '')
+            );
+            
+            if (cleanLines.length === 0) return '';
+            
+            // Parse header row - first line is header
+            const headerCells = cleanLines[0]
+                .split(/\s*\|\s*/)
                 .map(cell => cell.trim())
                 .filter(cell => cell && !cell.match(/^[\-\s:]+$/))
-                .map(cell => cell.replace(/^[\*_]*(.*?)[\*_]*$/, '$1'));
-            
-            // Skip separator row
-            let startDataRow = 1;
-            if (startDataRow < lines.length && /^\s*\|?[\-\s:|]+\|?\s*$/.test(lines[startDataRow])) {
-                startDataRow = 2;
-            }
-            
-            // Parse data rows
-            const dataRows = lines.slice(startDataRow)
-                .map(line => {
-                    return line
-                        .split('|')
-                        .map(cell => cell.trim())
-                        .filter((_, idx) => idx < headerCells.length);
-                })
-                .filter(row => row.some(cell => cell.length > 0));
+                .map(cell => cell
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/__(.+?)__/g, '<strong>$1</strong>')
+                );
             
             if (headerCells.length === 0) return '';
             
-            let html = '<table style="border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 11px;">';
+            // Find where data starts (skip header and separator if present)
+            let startDataIdx = 1;
+            if (startDataIdx < cleanLines.length && /^[\-\s:|\-]+$/.test(cleanLines[startDataIdx])) {
+                startDataIdx = 2;
+            }
+            
+            // Parse data rows
+            const dataRows = cleanLines.slice(startDataIdx)
+                .map(line => {
+                    const cells = line.split(/\s*\|\s*/);
+                    return cells
+                        .slice(0, headerCells.length)
+                        .map(cell => cell.trim())
+                        .map(cell => cell
+                            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                            .replace(/__(.+?)__/g, '<strong>$1</strong>')
+                        );
+                })
+                .filter(row => row.some(cell => cell.length > 0 && cell !== '-'));
+            
+            if (dataRows.length === 0) return '';
+            
+            // Build table HTML
+            let html = '<table style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 11px; background: white;">';
+            
+            // Header
             html += '<thead style="background-color: #f3f4f6; border-bottom: 2px solid #d1d5db;">';
-            html += '<tr>';
+            html += '<tr style="page-break-inside: avoid;">';
             headerCells.forEach(cell => {
-                html += `<th style="padding: 8px; text-align: left; font-weight: bold; border-right: 1px solid #e5e7eb;">${escapeHtml(cell)}</th>`;
+                html += `<th style="padding: 10px 8px; text-align: left; font-weight: 600; color: #1f2937; border: 1px solid #d1d5db; word-break: break-word;">${escapeHtml(cell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</th>`;
             });
             html += '</tr></thead>';
             
+            // Body
             html += '<tbody>';
             dataRows.forEach((row, idx) => {
                 const bgColor = idx % 2 === 0 ? '#ffffff' : '#f9fafb';
                 html += `<tr style="background-color: ${bgColor}; border-bottom: 1px solid #e5e7eb; page-break-inside: avoid;">`;
+                
                 row.forEach((cell, cellIdx) => {
-                    // Align numbers to the right, text to the left
-                    const isNumeric = /^[0-9\s,.\-+%]*$/.test(cell.replace(/COP|%/g, '').trim());
+                    // Detect if cell is numeric
+                    const cellText = cell.replace(/<strong>|<\/strong>/g, '');
+                    const isNumeric = /^[0-9\s,.\-+%]*$/.test(cellText.replace(/COP/gi, '').trim()) && cellText.trim().length > 0;
                     const align = isNumeric ? 'right' : 'left';
-                    html += `<td style="padding: 8px; text-align: ${align}; border-right: 1px solid #e5e7eb;">${escapeHtml(cell)}</td>`;
+                    
+                    html += `<td style="padding: 8px; text-align: ${align}; border: 1px solid #e5e7eb; word-break: break-word;">${escapeHtml(cell).replace(/&lt;strong&gt;/g, '<strong>').replace(/&lt;\/strong&gt;/g, '</strong>')}</td>`;
                 });
                 html += '</tr>';
             });
@@ -6890,7 +6954,7 @@ function updateConfigHeader() {
         function formatAnalysisSection(text) {
             if (!text) return '';
             
-            // Clean the text first
+            // Clean the text first (removes orphaned words, converts markdown bold)
             text = cleanAnalysisText(text);
             
             // Try to parse markdown tables
@@ -6898,26 +6962,36 @@ function updateConfigHeader() {
                 return formatMarkdownTable(text);
             }
             
-            // Fallback: format as paragraphs/lists
-            const items = text.split(/\n(?=[-•*]|\d+\.|\w+:)/);
-            return items
-                .map(item => {
-                    const trimmed = item.trim();
+            // Fallback: format as paragraphs/lists with proper formatting
+            const lines = text.split('\n').filter(l => l.trim());
+            return lines
+                .map(line => {
+                    const trimmed = line.trim();
                     if (!trimmed) return '';
                     
+                    // Handle strong tags that survived cleaning
+                    const processed = trimmed
+                        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                        .replace(/__(.+?)__/g, '<strong>$1</strong>');
+                    
                     // Check if it's a list item
-                    if (/^[-•*]/.test(trimmed) || /^\d+\./.test(trimmed)) {
-                        return `<div style="margin: 8px 0; padding-left: 15px;">${escapeHtml(trimmed)}</div>`;
+                    if (/^[-•*]/.test(trimmed)) {
+                        return `<div style="margin: 6px 0; padding-left: 15px; line-height: 1.5;">${processed}</div>`;
                     }
                     
-                    // Check if it's a labeled item (like "Lote 1:")
-                    if (/:/.test(trimmed.substring(0, 50))) {
-                        return `<div style="margin: 8px 0; font-weight: bold;">${escapeHtml(trimmed)}</div>`;
+                    // Check if it's a numbered item
+                    if (/^\d+\./.test(trimmed)) {
+                        return `<div style="margin: 6px 0; padding-left: 15px; line-height: 1.5;">${processed}</div>`;
                     }
                     
-                    return `<div style="margin: 8px 0;">${escapeHtml(trimmed)}</div>`;
+                    // Check if it's a labeled item (ends with colon)
+                    if (trimmed.endsWith(':') && trimmed.length < 60) {
+                        return `<div style="margin: 10px 0 4px 0; font-weight: bold; color: #1f2937;">${processed}</div>`;
+                    }
+                    
+                    // Regular paragraph
+                    return `<div style="margin: 6px 0; line-height: 1.5;">${processed}</div>`;
                 })
-                .filter(item => item)
                 .join('');
         }
 
@@ -6966,9 +7040,9 @@ function updateConfigHeader() {
                 const date = new Date(generalAnalysisData.timestamp);
                 const dateStr = date.toLocaleString('es-CO');
                 
-                // Helper to format section with proper HTML
+                // Helper to format section with proper HTML - handles both tables and text
                 function formatSectionForPdf(title, content) {
-                    // Clean the text
+                    // Clean the text (removes orphaned words, converts **bold**)
                     let cleanedContent = cleanAnalysisText(content || "Sin contenido");
                     
                     // Convert markdown tables to HTML or format as text
@@ -6976,17 +7050,23 @@ function updateConfigHeader() {
                     if (cleanedContent.includes('|')) {
                         formattedContent = formatMarkdownTable(cleanedContent);
                     } else {
-                        // Format as paragraphs for simple text
+                        // Format as paragraphs for simple text with bold support
                         formattedContent = cleanedContent
                             .split('\n')
                             .filter(line => line.trim())
-                            .map(line => `<p style="margin: 6px 0; line-height: 1.4;">${escapeHtml(line)}</p>`)
+                            .map(line => {
+                                // Convert markdown bold to HTML
+                                const withBold = line
+                                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                                    .replace(/__(.+?)__/g, '<strong>$1</strong>');
+                                return `<p style="margin: 6px 0; line-height: 1.4;">${withBold}</p>`;
+                            })
                             .join('');
                     }
                     
                     return `
                         <div style="page-break-inside: avoid; margin-top: 20px; margin-bottom: 10px;">
-                            <h2 style="font-size: 14px; font-weight: bold; color: #16a34a; margin: 0 0 10px 0; border-bottom: 2px solid #16a34a; padding-bottom: 5px;">${escapeHtml(title)}</h2>
+                            <h2 style="font-size: 14px; font-weight: bold; color: #16a34a; margin: 0 0 10px 0; border-bottom: 2px solid #16a34a; padding-bottom: 5px; page-break-after: avoid;">${escapeHtml(title)}</h2>
                             <div style="font-size: 10px;">
                                 ${formattedContent}
                             </div>
@@ -7007,20 +7087,52 @@ function updateConfigHeader() {
                     ${formatSectionForPdf('ANÁLISIS POR CICLO PRODUCTIVO', generalAnalysisData.byCiclo)}
                     ${formatSectionForPdf('RECOMENDACIONES Y ALERTAS', generalAnalysisData.alerts)}
                     
-                    <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #ddd; text-align: right; font-size: 9px; color: #999;">
+                    <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #ddd; text-align: right; font-size: 9px; color: #999; page-break-inside: avoid;">
                         Generado automáticamente por Finca Los Sauces Dashboard
                     </div>
                 `;
                 
                 element.innerHTML = html;
                 
-                // Add CSS for better PDF rendering
+                // Add comprehensive CSS for PDF rendering
                 const style = document.createElement('style');
                 style.textContent = `
-                    @media print {
-                        table { page-break-inside: avoid; }
-                        tr { page-break-inside: avoid; }
-                        h2 { page-break-after: avoid; }
+                    * {
+                        box-sizing: border-box;
+                    }
+                    table {
+                        border-collapse: collapse;
+                        width: 100%;
+                        margin: 12px 0;
+                        page-break-inside: avoid;
+                    }
+                    thead {
+                        page-break-after: avoid;
+                    }
+                    tbody tr {
+                        page-break-inside: avoid;
+                    }
+                    th, td {
+                        border: 1px solid #d1d5db;
+                        padding: 8px;
+                        text-align: left;
+                        word-break: break-word;
+                    }
+                    th {
+                        background-color: #f3f4f6;
+                        font-weight: bold;
+                    }
+                    tbody tr:nth-child(even) {
+                        background-color: #f9fafb;
+                    }
+                    h2 {
+                        page-break-after: avoid;
+                    }
+                    p {
+                        margin: 6px 0;
+                    }
+                    strong {
+                        font-weight: bold;
                     }
                 `;
                 element.appendChild(style);
@@ -7033,7 +7145,7 @@ function updateConfigHeader() {
                     margin: [10, 10, 10, 10],
                     filename: fileName + '.pdf',
                     image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true },
+                    html2canvas: { scale: 2, useCORS: true, logging: false },
                     jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' }
                 };
                 
