@@ -69,10 +69,11 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
             return id;
         }
 
-        function callAppsScript(method, args) {
+        function callAppsScript(method, args, options) {
             return new Promise((resolve, reject) => {
                 const callArgs = Array.isArray(args) ? args.slice() : [];
                 const isLogin = method === "iniciarSesionAplicacion";
+                const isBackgroundSync = options && options.isBackgroundSync === true;
                 if (!isLogin) callArgs.push(getAppSessionToken());
                 const handleResponse = (response) => {
                     if (response && response.success) {
@@ -83,7 +84,9 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                     if (/sesión (?:válida|expiró|no es válida)|token (?:inválido|vencido)|administrador activo/i.test(message)) {
                         const email = currentAuthenticatedEmail;
                         clearAdminSession();
-                        showAccessBlockedOverlay(email, message);
+                        if (!isBackgroundSync) {
+                            showAccessBlockedOverlay(email, message);
+                        }
                     }
                     const error = new Error(message);
                     error.serverResponse = true;
@@ -279,6 +282,12 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                 return;
             }
 
+            const sessionToken = getAppSessionToken();
+            if (!sessionToken) {
+                if (!automatic) alert("No hay una sesión activa. Inicia sesión primero para sincronizar registros offline.");
+                return;
+            }
+
             let pending;
             try { pending = await getOfflineRecords(); }
             catch (err) { console.error("No se pudo leer la cola pendiente:", err); if (!automatic) alert("No se pudo leer la cola pendiente: " + err.message); return; }
@@ -296,9 +305,26 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                 try {
                     if (!await preparePendingRecord(item)) continue;
                     const isPhoto = item.tipo === 'fotosLotes' || item.tipo === 'foto';
-                    const response = isPhoto
-                        ? await callAppsScript("guardarFotoLote", [item.record])
-                        : await callAppsScript("guardarRegistro", [item.tipo, item.record]);
+                    
+                    let response;
+                    try {
+                        response = isPhoto
+                            ? await callAppsScript("guardarFotoLote", [item.record], { isBackgroundSync: automatic })
+                            : await callAppsScript("guardarRegistro", [item.tipo, item.record], { isBackgroundSync: automatic });
+                    } catch (syncErr) {
+                        const errorMsg = syncErr.message || syncErr.toString();
+                        const isSessionError = /sesión|token|administrador activo/i.test(errorMsg);
+                        
+                        if (isSessionError && !automatic) {
+                            console.warn("Error de sesión durante sincronización de ID:", item.id, errorMsg);
+                            break;
+                        } else if (!isSessionError) {
+                            console.error("Error sincronizando registro ID:", item.id, errorMsg);
+                        }
+                        
+                        continue;
+                    }
+
                     const cierraVenta = (item.tipo === "ventas" || item.tipo === "venta") && item.record.cerrarCiclo === true;
 
                     if (item.tipo === "finalizarCiclo") {
@@ -322,8 +348,7 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                         console.error("La venta se sincronizó, pero el servidor no confirmó el cierre del ciclo.", response.cierreCiclo || response);
                     }
                 } catch (err) {
-                    console.error("Error sincronizando registro ID:", item.id, err);
-                    break;
+                    console.error("Error inesperado procesando registro ID:", item.id, err);
                 }
             }
 
@@ -340,8 +365,8 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                 const remaining = await getOfflineRecords();
                 alert(`Se sincronizaron ${syncedCount} registro(s).${remaining.length ? ` Quedan ${remaining.length} pendiente(s); revisa la conexión o la sesión.` : ''}${unconfirmedCycleClosures ? ` No se confirmó el cierre de ${unconfirmedCycleClosures} ciclo(s).` : ''}`);
                 refreshCycleData();
-            } else if (!automatic) {
-                alert("Ocurrió un problema al intentar sincronizar los registros.");
+            } else if (!automatic && pending.length > 0) {
+                alert("No se pudo sincronizar los registros. Verifica la conexión y la sesión activa.");
             }
             if (automatic && syncedCount > 0) refreshCycleData();
         }
