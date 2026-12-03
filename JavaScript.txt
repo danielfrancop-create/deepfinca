@@ -6772,13 +6772,150 @@ function updateConfigHeader() {
             return result;
         }
 
+        function cleanAnalysisText(text) {
+            if (!text) return '';
+            
+            // Remove leading/trailing whitespace
+            text = text.trim();
+            
+            // Remove orphaned markdown separators (lines with only |---|---|)
+            text = text.replace(/^\s*\|?[\-\s|]+\|\s*$/gm, '');
+            
+            // Remove leading pipes from lines that are just pipes
+            text = text.replace(/^\s*\|\s*$/gm, '');
+            
+            // Clean up multiple consecutive blank lines
+            text = text.replace(/\n\n\n+/g, '\n\n');
+            
+            // Remove trailing pipes and clean up formatting
+            text = text.split('\n')
+                .map(line => line.replace(/^\s*\|\s+/, '').replace(/\s+\|\s*$/, '').trim())
+                .filter(line => line.length > 0)
+                .join('\n');
+            
+            return text;
+        }
+
+        function formatMarkdownTable(text) {
+            const lines = text.split('\n');
+            const tableRegex = /^\s*\|(.+)\|?\s*$/;
+            let inTable = false;
+            let tableLines = [];
+            let result = [];
+            
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                
+                // Check if line is part of markdown table
+                if (tableRegex.test(line)) {
+                    if (!inTable) {
+                        inTable = true;
+                        tableLines = [];
+                    }
+                    tableLines.push(line);
+                } else {
+                    if (inTable && tableLines.length > 0) {
+                        // Convert accumulated table lines to HTML
+                        result.push(convertTableToHtml(tableLines));
+                        tableLines = [];
+                        inTable = false;
+                    }
+                    if (line.trim()) {
+                        result.push(`<p>${escapeHtml(line.trim())}</p>`);
+                    }
+                }
+            }
+            
+            // Handle remaining table
+            if (inTable && tableLines.length > 0) {
+                result.push(convertTableToHtml(tableLines));
+            }
+            
+            return result.join('');
+        }
+
+        function convertTableToHtml(lines) {
+            if (lines.length < 2) return '';
+            
+            // Parse header row
+            const headerCells = lines[0]
+                .split('|')
+                .map(cell => cell.trim())
+                .filter(cell => cell && !cell.match(/^[\-\s:]+$/))
+                .map(cell => cell.replace(/^[\*_]*(.*?)[\*_]*$/, '$1'));
+            
+            // Skip separator row
+            let startDataRow = 1;
+            if (startDataRow < lines.length && /^\s*\|?[\-\s:|]+\|?\s*$/.test(lines[startDataRow])) {
+                startDataRow = 2;
+            }
+            
+            // Parse data rows
+            const dataRows = lines.slice(startDataRow)
+                .map(line => {
+                    return line
+                        .split('|')
+                        .map(cell => cell.trim())
+                        .filter((_, idx) => idx < headerCells.length);
+                })
+                .filter(row => row.some(cell => cell.length > 0));
+            
+            if (headerCells.length === 0) return '';
+            
+            let html = '<table style="border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 11px;">';
+            html += '<thead style="background-color: #f3f4f6; border-bottom: 2px solid #d1d5db;">';
+            html += '<tr>';
+            headerCells.forEach(cell => {
+                html += `<th style="padding: 8px; text-align: left; font-weight: bold; border-right: 1px solid #e5e7eb;">${escapeHtml(cell)}</th>`;
+            });
+            html += '</tr></thead>';
+            
+            html += '<tbody>';
+            dataRows.forEach((row, idx) => {
+                const bgColor = idx % 2 === 0 ? '#ffffff' : '#f9fafb';
+                html += `<tr style="background-color: ${bgColor}; border-bottom: 1px solid #e5e7eb; page-break-inside: avoid;">`;
+                row.forEach((cell, cellIdx) => {
+                    // Align numbers to the right, text to the left
+                    const isNumeric = /^[0-9\s,.\-+%]*$/.test(cell.replace(/COP|%/g, '').trim());
+                    const align = isNumeric ? 'right' : 'left';
+                    html += `<td style="padding: 8px; text-align: ${align}; border-right: 1px solid #e5e7eb;">${escapeHtml(cell)}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            
+            return html;
+        }
+
         function formatAnalysisSection(text) {
-            const items = text.split(/\n(?=[-•*]|\d+\.)/);
+            if (!text) return '';
+            
+            // Clean the text first
+            text = cleanAnalysisText(text);
+            
+            // Try to parse markdown tables
+            if (text.includes('|')) {
+                return formatMarkdownTable(text);
+            }
+            
+            // Fallback: format as paragraphs/lists
+            const items = text.split(/\n(?=[-•*]|\d+\.|\w+:)/);
             return items
                 .map(item => {
                     const trimmed = item.trim();
                     if (!trimmed) return '';
-                    return `<div><p>${escapeHtml(trimmed)}</p></div>`;
+                    
+                    // Check if it's a list item
+                    if (/^[-•*]/.test(trimmed) || /^\d+\./.test(trimmed)) {
+                        return `<div style="margin: 8px 0; padding-left: 15px;">${escapeHtml(trimmed)}</div>`;
+                    }
+                    
+                    // Check if it's a labeled item (like "Lote 1:")
+                    if (/:/.test(trimmed.substring(0, 50))) {
+                        return `<div style="margin: 8px 0; font-weight: bold;">${escapeHtml(trimmed)}</div>`;
+                    }
+                    
+                    return `<div style="margin: 8px 0;">${escapeHtml(trimmed)}</div>`;
                 })
                 .filter(item => item)
                 .join('');
@@ -6829,46 +6966,74 @@ function updateConfigHeader() {
                 const date = new Date(generalAnalysisData.timestamp);
                 const dateStr = date.toLocaleString('es-CO');
                 
+                // Helper to format section with proper HTML
+                function formatSectionForPdf(title, content) {
+                    // Clean the text
+                    let cleanedContent = cleanAnalysisText(content || "Sin contenido");
+                    
+                    // Convert markdown tables to HTML or format as text
+                    let formattedContent;
+                    if (cleanedContent.includes('|')) {
+                        formattedContent = formatMarkdownTable(cleanedContent);
+                    } else {
+                        // Format as paragraphs for simple text
+                        formattedContent = cleanedContent
+                            .split('\n')
+                            .filter(line => line.trim())
+                            .map(line => `<p style="margin: 6px 0; line-height: 1.4;">${escapeHtml(line)}</p>`)
+                            .join('');
+                    }
+                    
+                    return `
+                        <div style="page-break-inside: avoid; margin-top: 20px; margin-bottom: 10px;">
+                            <h2 style="font-size: 14px; font-weight: bold; color: #16a34a; margin: 0 0 10px 0; border-bottom: 2px solid #16a34a; padding-bottom: 5px;">${escapeHtml(title)}</h2>
+                            <div style="font-size: 10px;">
+                                ${formattedContent}
+                            </div>
+                        </div>
+                    `;
+                }
+                
                 let html = `
-                    <div style="text-align: center; margin-bottom: 20px;">
-                        <h1 style="font-size: 24px; font-weight: bold; margin: 0 0 5px 0;">ANÁLISIS GENERAL FINANCIERO</h1>
-                        <p style="font-size: 14px; color: #666; margin: 0 0 5px 0;">Finca Los Sauces</p>
-                        <p style="font-size: 11px; color: #999; margin: 0;">Fecha del Reporte: ${dateStr}</p>
+                    <div style="text-align: center; margin-bottom: 20px; page-break-after: avoid;">
+                        <h1 style="font-size: 20px; font-weight: bold; margin: 0 0 5px 0; color: #064e3b;">ANÁLISIS GENERAL FINANCIERO</h1>
+                        <p style="font-size: 12px; color: #666; margin: 0 0 3px 0;">Finca Los Sauces</p>
+                        <p style="font-size: 10px; color: #999; margin: 0;">Fecha del Reporte: ${dateStr}</p>
                     </div>
-                    <hr style="border: none; border-top: 1px solid #ddd; margin: 15px 0;">
+                    <hr style="border: none; border-top: 2px solid #d1d5db; margin: 15px 0; page-break-after: avoid;">
                     
-                    <h2 style="font-size: 16px; font-weight: bold; color: #16a34a; margin-top: 20px; margin-bottom: 10px;">RESUMEN EJECUTIVO</h2>
-                    <div style="font-size: 11px; white-space: pre-wrap; word-wrap: break-word;">
-                        ${escapeHtml(generalAnalysisData.summary || "Sin contenido").replace(/\n/g, '<br>')}
-                    </div>
+                    ${formatSectionForPdf('RESUMEN EJECUTIVO', generalAnalysisData.summary)}
+                    ${formatSectionForPdf('ANÁLISIS POR LOTE', generalAnalysisData.byLote)}
+                    ${formatSectionForPdf('ANÁLISIS POR CICLO PRODUCTIVO', generalAnalysisData.byCiclo)}
+                    ${formatSectionForPdf('RECOMENDACIONES Y ALERTAS', generalAnalysisData.alerts)}
                     
-                    <h2 style="font-size: 16px; font-weight: bold; color: #16a34a; margin-top: 20px; margin-bottom: 10px;">ANÁLISIS POR LOTE</h2>
-                    <div style="font-size: 11px; white-space: pre-wrap; word-wrap: break-word;">
-                        ${escapeHtml(generalAnalysisData.byLote || "Sin contenido").replace(/\n/g, '<br>')}
-                    </div>
-                    
-                    <h2 style="font-size: 16px; font-weight: bold; color: #16a34a; margin-top: 20px; margin-bottom: 10px;">ANÁLISIS POR CICLO PRODUCTIVO</h2>
-                    <div style="font-size: 11px; white-space: pre-wrap; word-wrap: break-word;">
-                        ${escapeHtml(generalAnalysisData.byCiclo || "Sin contenido").replace(/\n/g, '<br>')}
-                    </div>
-                    
-                    <h2 style="font-size: 16px; font-weight: bold; color: #16a34a; margin-top: 20px; margin-bottom: 10px;">RECOMENDACIONES Y ALERTAS</h2>
-                    <div style="font-size: 11px; white-space: pre-wrap; word-wrap: break-word;">
-                        ${escapeHtml(generalAnalysisData.alerts || "Sin contenido").replace(/\n/g, '<br>')}
+                    <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #ddd; text-align: right; font-size: 9px; color: #999;">
+                        Generado automáticamente por Finca Los Sauces Dashboard
                     </div>
                 `;
                 
                 element.innerHTML = html;
+                
+                // Add CSS for better PDF rendering
+                const style = document.createElement('style');
+                style.textContent = `
+                    @media print {
+                        table { page-break-inside: avoid; }
+                        tr { page-break-inside: avoid; }
+                        h2 { page-break-after: avoid; }
+                    }
+                `;
+                element.appendChild(style);
                 
                 const fileName = "Analisis_Financiero_" + date.getFullYear() + "-" + 
                                  String(date.getMonth() + 1).padStart(2, '0') + "-" + 
                                  String(date.getDate()).padStart(2, '0');
                 
                 const options = {
-                    margin: 10,
+                    margin: [10, 10, 10, 10],
                     filename: fileName + '.pdf',
                     image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2 },
+                    html2canvas: { scale: 2, useCORS: true },
                     jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' }
                 };
                 
