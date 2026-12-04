@@ -22,6 +22,86 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
             aportesMetas: []
         };
         let generalAnalysisData = null;
+        let offlineSeeds = [];
+        const OFFLINE_SEEDS_KEY = 'finca_offline_seeds';
+        const PENDING_SEEDS_SYNC_KEY = 'finca_pending_seeds_sync';
+
+        async function loadOfflineSeeds() {
+            try {
+                const stored = localStorage.getItem(OFFLINE_SEEDS_KEY);
+                offlineSeeds = stored ? JSON.parse(stored) : [];
+            } catch (e) {
+                console.warn("Error loading offline seeds:", e);
+                offlineSeeds = [];
+            }
+        }
+
+        async function saveOfflineSeeds() {
+            try {
+                localStorage.setItem(OFFLINE_SEEDS_KEY, JSON.stringify(offlineSeeds));
+            } catch (e) {
+                console.warn("Error saving offline seeds:", e);
+            }
+        }
+
+        async function syncOfflineSeeds() {
+            const pendingSeedsSyncJSON = localStorage.getItem(PENDING_SEEDS_SYNC_KEY);
+            if (!pendingSeedsSyncJSON) return;
+            const pendingSeeds = JSON.parse(pendingSeedsSyncJSON);
+            if (!pendingSeeds || pendingSeeds.length === 0) return;
+
+            for (const seed of pendingSeeds) {
+                try {
+                    await callAppsScript("agregarItemConfig", ["Cultivo_Semilla", seed.nombre]);
+                    console.log("Seed synced:", seed.nombre);
+                } catch (err) {
+                    console.warn("Could not sync seed:", seed.nombre, err);
+                    return;
+                }
+            }
+            localStorage.removeItem(PENDING_SEEDS_SYNC_KEY);
+        }
+
+        async function addOrCreateSeed(seedName) {
+            const cleanName = seedName.trim();
+            if (!cleanName) return false;
+            if (offlineSeeds.includes(cleanName)) return false;
+
+            offlineSeeds.push(cleanName);
+            await saveOfflineSeeds();
+
+            const pendingSeedsSyncJSON = localStorage.getItem(PENDING_SEEDS_SYNC_KEY);
+            const pendingSeeds = pendingSeedsSyncJSON ? JSON.parse(pendingSeedsSyncJSON) : [];
+            if (!pendingSeeds.some(s => s.nombre === cleanName)) {
+                pendingSeeds.push({ nombre: cleanName, timestamp: new Date().getTime() });
+                localStorage.setItem(PENDING_SEEDS_SYNC_KEY, JSON.stringify(pendingSeeds));
+            }
+
+            updateCultivoCycleSelect();
+            return true;
+        }
+
+        function getSeedsForDropdown() {
+            const seedsSet = new Set(offlineSeeds);
+            if (rawData && rawData.configuracion) {
+                (rawData.configuracion || []).forEach(item => {
+                    const c = String(item.Cultivo_Semilla || item.cultivo_semilla || "").trim();
+                    if (c) seedsSet.add(c);
+                });
+            }
+            return Array.from(seedsSet).sort();
+        }
+
+        function updateCultivoCycleSelect() {
+            const cycleSelect = document.getElementById("cycleCultivo");
+            if (!cycleSelect) return;
+            const seeds = getSeedsForDropdown();
+            const currentVal = cycleSelect.value;
+            cycleSelect.innerHTML = seeds.map(c => `<option value="${c}">${c}</option>`).join('');
+            if (currentVal && seeds.includes(currentVal)) {
+                cycleSelect.value = currentVal;
+            }
+        }
 
         function ensureRecordId(record) {
             if (!record.syncId) {
@@ -1514,6 +1594,7 @@ function fetchData(forceRefresh = false) {
             updatePendingSyncBadge();
         }
         
+        syncOfflineSeeds().catch(err => console.warn("Could not sync offline seeds:", err));
         updateConfigHeader();
         updateSyncTimestamp();
         applyFilters();
@@ -1552,6 +1633,7 @@ function updateConfigHeader() {
             let subtitleText = `Ubicación: ${ubicacion} | Última Sincronización: ${actualizacion}`;
             document.getElementById("headerSubtitle").textContent = subtitleText;
             populateDropdowns();
+            updateCultivoCycleSelect();
         }
 
         // Global Lot Matching Helper
@@ -2834,15 +2916,8 @@ function updateConfigHeader() {
                     label.className = "px-3 py-1 bg-emerald-100 text-emerald-800 text-[11px] font-bold uppercase tracking-wider rounded-full border border-emerald-300";
                 }
 
-                // Generamos dropdown de cultivos disponibles
-                const cultivosSet = new Set(["Café Castillo", "Aguacate Hass", "Cacao Fino de Aroma", "Limón Tahití", "Plátano Hartón"]);
-                if (rawData && rawData.configuracion) {
-                    (rawData.configuracion || []).forEach(item => {
-                        const c = String(item.Cultivo_Semilla || item.cultivo_semilla || "").trim();
-                        if (c) cultivosSet.add(c);
-                    });
-                }
-                const optionsHTML = Array.from(cultivosSet).map(c => `<option value="${c}">${c}</option>`).join('');
+                const seeds = getSeedsForDropdown();
+                const optionsHTML = seeds.map(c => `<option value="${c}">${c}</option>`).join('');
 
                 container.innerHTML = `
                     <div class="bg-white rounded-xl p-5 border border-slate-100 shadow-sm space-y-4">
@@ -2852,6 +2927,7 @@ function updateConfigHeader() {
                             <div>
                                 <label class="block text-xs font-bold uppercase text-slate-500 tracking-wider mb-2">Cultivo / Semilla a Sembrar *</label>
                                 <select id="cycleCultivo" class="block w-full rounded-xl border-slate-200 bg-white py-2.5 px-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm font-semibold cursor-pointer border shadow-sm">
+                                    <option value="" disabled selected>Selecciona un cultivo...</option>
                                     ${optionsHTML}
                                 </select>
                             </div>
@@ -2864,9 +2940,52 @@ function updateConfigHeader() {
                                 </button>
                             </div>
                         </div>
+
+                        <div class="border-t border-slate-100 pt-4">
+                            <details class="cursor-pointer">
+                                <summary class="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-2 hover:text-slate-800">
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                                    </svg>
+                                    Crear Nueva Semilla/Cultivo (Offline)
+                                </summary>
+                                <div class="mt-3 p-3 bg-blue-50 rounded-lg border border-blue-200 space-y-2">
+                                    <input type="text" id="newSeedInput" placeholder="p.ej. Tomate Cherry, Fresa Albión..." class="block w-full rounded-lg border-blue-200 bg-white py-2 px-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-semibold border shadow-sm">
+                                    <button type="button" onclick="createNewSeedFromModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-2 rounded-lg transition duration-150 cursor-pointer shadow-sm flex items-center justify-center gap-1">
+                                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
+                                        </svg>
+                                        Agregar Semilla
+                                    </button>
+                                    <p class="text-[11px] text-blue-700 font-semibold">La semilla se guardará localmente. Se sincronizará a Configuración cuando recuperes conexión.</p>
+                                </div>
+                            </details>
+                        </div>
                     </div>
                 `;
             }
+        }
+
+        function createNewSeedFromModal() {
+            const input = document.getElementById("newSeedInput");
+            if (!input) return;
+            const seedName = input.value.trim();
+            if (!seedName) {
+                alert("Por favor ingresa el nombre de la semilla/cultivo.");
+                return;
+            }
+            addOrCreateSeed(seedName).then(success => {
+                if (success) {
+                    input.value = "";
+                    alert("¡Semilla agregada! Aparecerá de inmediato en el desplegable.");
+                    updateCyclesTabUI();
+                } else {
+                    alert("Esta semilla ya existe.");
+                }
+            }).catch(err => {
+                console.error("Error creating seed:", err);
+                alert("Error al agregar la semilla. Intenta nuevamente.");
+            });
         }
 
         function calculateNextCycleNumber(lote, cultivo, allCycles) {
@@ -2874,7 +2993,6 @@ function updateConfigHeader() {
             const year = new Date().getFullYear();
             const basePattern = `INI-${lote.replace(/\s+/g, "").toUpperCase()}-${cleanCultivo}-${year}`;
             
-            // Buscar ciclos con el patrón base (con o sin sufijo -C)
             const matchingCycles = (allCycles || []).filter(cycle => {
                 const code = cycle.Codigo_General || cycle.codigo_general || '';
                 return code.startsWith(basePattern);
@@ -2882,7 +3000,6 @@ function updateConfigHeader() {
             
             if (matchingCycles.length === 0) return 1;
             
-            // Buscar el número más alto en registros existentes
             let maxNum = 0;
             matchingCycles.forEach(cycle => {
                 const code = cycle.Codigo_General || cycle.codigo_general || '';
@@ -2893,8 +3010,6 @@ function updateConfigHeader() {
                 }
             });
             
-            // Si no hay registros con sufijo, significa que son antiguos (pre-C1)
-            // En ese caso, el siguiente es C02 (reservamos C01 para los antiguos)
             if (maxNum === 0 && matchingCycles.length > 0) {
                 return 2;
             }
@@ -3975,6 +4090,8 @@ function updateConfigHeader() {
                     });
                 }
             });
+
+            offlineSeeds.forEach(seed => cultivosSet.add(seed));
 
             // Update datalist elements for autocomplete
             const datalistProv = document.getElementById("datalistProveedores");
@@ -7403,7 +7520,8 @@ function updateConfigHeader() {
             }
         }
 
-               function initApp() {
+               async function initApp() {
+                   await loadOfflineSeeds();
                    window.summaryState = { lote: "Todos", ciclo: "Todos" };
                    moveDashboardSectionsToEnd();
                    applyViewOnlyPermissions();
