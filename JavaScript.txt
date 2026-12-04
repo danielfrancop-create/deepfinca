@@ -1463,8 +1463,13 @@ function fetchData(forceRefresh = false) {
         const now = Date.now();
         const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
         try {
-            sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
-            sessionStorage.setItem(cacheTimestampKey, isAllEmpty ? "0" : now.toString());
+            if (isAllEmpty) {
+                sessionStorage.removeItem(cacheKey);
+                sessionStorage.removeItem(cacheTimestampKey);
+            } else {
+                sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
+                sessionStorage.setItem(cacheTimestampKey, now.toString());
+            }
         } catch (e) {}
         
         if (isAllEmpty) {
@@ -2954,8 +2959,13 @@ function updateConfigHeader() {
                 const now = Date.now();
                 const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
                 try {
-                    sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
-                    sessionStorage.setItem(cacheTimestampKey, isAllEmpty ? "0" : now.toString());
+                    if (isAllEmpty) {
+                        sessionStorage.removeItem(cacheKey);
+                        sessionStorage.removeItem(cacheTimestampKey);
+                    } else {
+                        sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
+                        sessionStorage.setItem(cacheTimestampKey, now.toString());
+                    }
                 } catch (err) {
                     console.warn("No se pudo actualizar la caché del dashboard:", err);
                 }
