@@ -84,7 +84,7 @@
         script.onload = () => {
           const appInitializer = Reflect.get(window, 'initApp');
           if (typeof appInitializer === 'function') {
-            appInitializer();
+            (async () => { await appInitializer(); })().catch(err => console.error('Error in initApp:', err));
           } else {
             console.warn('La función initApp no está definida en JavaScript.txt');
           }
