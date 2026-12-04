@@ -1398,7 +1398,7 @@ function fetchData(forceRefresh = false) {
         try {
             const cachedStr = sessionStorage.getItem(cacheKey);
             const cacheTimestamp = sessionStorage.getItem(cacheTimestampKey);
-            if (cachedStr && cacheTimestamp) {
+            if (cachedStr && cacheTimestamp && cacheTimestamp !== "0") {
                 const cachedData = JSON.parse(cachedStr);
                 const now = Date.now();
                 const cacheAge = now - Number(cacheTimestamp);
@@ -1418,7 +1418,8 @@ function fetchData(forceRefresh = false) {
     if (!navigator.onLine) {
         try {
             const cachedStr = sessionStorage.getItem(cacheKey);
-            if (cachedStr) {
+            const cacheTimestamp = sessionStorage.getItem(cacheTimestampKey);
+            if (cachedStr && cacheTimestamp && cacheTimestamp !== "0") {
                 const cachedData = JSON.parse(cachedStr);
                 if (cachedData && typeof cachedData === "object") {
                     rawData = cachedData;
@@ -1445,9 +1446,10 @@ function fetchData(forceRefresh = false) {
         if (!response.data || typeof response.data !== "object") throw new Error("Respuesta de datos inválida.");
         rawData = response.data;
         const now = Date.now();
+        const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
         try {
             sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
-            sessionStorage.setItem(cacheTimestampKey, now.toString());
+            sessionStorage.setItem(cacheTimestampKey, isAllEmpty ? "0" : now.toString());
         } catch (e) {}
         updateConfigHeader();
         updateSyncTimestamp();
@@ -2928,9 +2930,10 @@ function updateConfigHeader() {
                 const cacheKey = "finca_dashboard_cache_data_" + encodeURIComponent(currentAuthenticatedEmail || "");
                 const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(currentAuthenticatedEmail || "");
                 const now = Date.now();
+                const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
                 try {
                     sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
-                    sessionStorage.setItem(cacheTimestampKey, now.toString());
+                    sessionStorage.setItem(cacheTimestampKey, isAllEmpty ? "0" : now.toString());
                 } catch (err) {
                     console.warn("No se pudo actualizar la caché del dashboard:", err);
                 }
