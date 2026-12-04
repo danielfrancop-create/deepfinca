@@ -1392,14 +1392,22 @@ function fetchData(forceRefresh = false) {
     }
 
     const cacheKey = "finca_dashboard_cache_data_" + encodeURIComponent(currentAuthenticatedEmail || "");
-    if (!forceRefresh) {
+    const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(currentAuthenticatedEmail || "");
+    
+    if (!forceRefresh && navigator.onLine) {
         try {
             const cachedStr = sessionStorage.getItem(cacheKey);
-            if (cachedStr) {
+            const cacheTimestamp = sessionStorage.getItem(cacheTimestampKey);
+            if (cachedStr && cacheTimestamp) {
                 const cachedData = JSON.parse(cachedStr);
-                if (cachedData && typeof cachedData === "object") {
+                const now = Date.now();
+                const cacheAge = now - Number(cacheTimestamp);
+                const fiveMinutes = 5 * 60 * 1000;
+                
+                if (cacheAge < fiveMinutes && cachedData && typeof cachedData === "object") {
                     rawData = cachedData;
                     handleDataLoaded(rawData);
+                    return;
                 }
             }
         } catch (e) {
@@ -1408,6 +1416,20 @@ function fetchData(forceRefresh = false) {
     }
 
     if (!navigator.onLine) {
+        try {
+            const cachedStr = sessionStorage.getItem(cacheKey);
+            if (cachedStr) {
+                const cachedData = JSON.parse(cachedStr);
+                if (cachedData && typeof cachedData === "object") {
+                    rawData = cachedData;
+                    handleDataLoaded(rawData);
+                    showError("Sin conexión. Mostrando datos en caché.");
+                    return;
+                }
+            }
+        } catch (e) {
+            console.warn("Error leyendo caché offline:", e);
+        }
         showError("Sin conexión. Los nuevos registros se guardarán localmente hasta sincronizarse.");
         return;
     }
@@ -1422,7 +1444,11 @@ function fetchData(forceRefresh = false) {
     callAppsScript("getDashboardData", []).then(function(response) {
         if (!response.data || typeof response.data !== "object") throw new Error("Respuesta de datos inválida.");
         rawData = response.data;
-        try { sessionStorage.setItem(cacheKey, JSON.stringify(rawData)); } catch (e) {}
+        const now = Date.now();
+        try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
+            sessionStorage.setItem(cacheTimestampKey, now.toString());
+        } catch (e) {}
         updateConfigHeader();
         updateSyncTimestamp();
         applyFilters();
@@ -2899,7 +2925,15 @@ function updateConfigHeader() {
         function refreshCycleData() {
             return callAppsScript("getDashboardData", []).then(response => {
                 rawData = response.data || response;
-                try { sessionStorage.setItem("finca_dashboard_cache_data", JSON.stringify(rawData)); } catch (err) { console.warn("No se pudo actualizar la caché del dashboard:", err); }
+                const cacheKey = "finca_dashboard_cache_data_" + encodeURIComponent(currentAuthenticatedEmail || "");
+                const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(currentAuthenticatedEmail || "");
+                const now = Date.now();
+                try {
+                    sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
+                    sessionStorage.setItem(cacheTimestampKey, now.toString());
+                } catch (err) {
+                    console.warn("No se pudo actualizar la caché del dashboard:", err);
+                }
                 updateConfigHeader();
                 refreshCycleViews();
             }).catch(err => {
@@ -6070,6 +6104,13 @@ function updateConfigHeader() {
 
         function clearAdminSession() {
             try {
+                const email = currentAuthenticatedEmail;
+                if (email) {
+                    const cacheKey = "finca_dashboard_cache_data_" + encodeURIComponent(email);
+                    const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(email);
+                    sessionStorage.removeItem(cacheKey);
+                    sessionStorage.removeItem(cacheTimestampKey);
+                }
                 sessionStorage.removeItem("fincaAppSessionToken");
                 sessionStorage.removeItem("fincaAdminSessionToken");
             } catch (error) { console.warn("No se pudo limpiar la sesión local.", error); }
@@ -6077,6 +6118,7 @@ function updateConfigHeader() {
             isUserActive = false;
             isUserRegistered = false;
             currentAuthenticatedEmail = "";
+            rawData = null;
         }
 
         function checkCurrentUserRole() {
