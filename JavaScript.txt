@@ -10,7 +10,17 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
         let isUserRegistered = false;
         let currentAuthenticatedEmail = "";
         let pendingAdminSessionAction = null;
-        let rawData = null;
+        let rawData = {
+            gastosIniciales: [],
+            gastosDesarrollo: [],
+            ventas: [],
+            configuracion: [],
+            ciclos: [],
+            fotosLotes: [],
+            ingresosExternos: [],
+            metasRecoleccion: [],
+            aportesMetas: []
+        };
         let generalAnalysisData = null;
 
         function ensureRecordId(record) {
@@ -1410,6 +1420,29 @@ function fetchData(forceRefresh = false) {
     const cacheKey = "finca_dashboard_cache_data_" + encodeURIComponent(currentAuthenticatedEmail || "");
     const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(currentAuthenticatedEmail || "");
     
+    if (forceRefresh) {
+        try {
+            const before = sessionStorage.getItem(cacheKey);
+            sessionStorage.removeItem(cacheKey);
+            sessionStorage.removeItem(cacheTimestampKey);
+            const after = sessionStorage.getItem(cacheKey);
+            rawData = {
+                gastosIniciales: [],
+                gastosDesarrollo: [],
+                ventas: [],
+                configuracion: [],
+                ciclos: [],
+                fotosLotes: [],
+                ingresosExternos: [],
+                metasRecoleccion: [],
+                aportesMetas: []
+            };
+            console.log("[fetchData] Forzada limpieza de caché. Antes:", !!before, "Después:", !!after, "rawData reiniciado");
+        } catch (e) {
+            console.warn("Error limpiando caché en fetchData(true):", e);
+        }
+    }
+    
     if (!forceRefresh && navigator.onLine) {
         try {
             const cachedStr = sessionStorage.getItem(cacheKey);
@@ -1463,13 +1496,16 @@ function fetchData(forceRefresh = false) {
         rawData = response.data;
         const now = Date.now();
         const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
+        console.log("[fetchData] Datos recibidos. gastosIniciales:", rawData.gastosIniciales?.length || 0, "gastosDesarrollo:", rawData.gastosDesarrollo?.length || 0, "ventas:", rawData.ventas?.length || 0, "isAllEmpty:", isAllEmpty);
         try {
             if (isAllEmpty) {
                 sessionStorage.removeItem(cacheKey);
                 sessionStorage.removeItem(cacheTimestampKey);
+                console.log("[fetchData] Datos vacíos - caché removido");
             } else {
                 sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
                 sessionStorage.setItem(cacheTimestampKey, now.toString());
+                console.log("[fetchData] Datos guardados en caché");
             }
         } catch (e) {}
         
@@ -1704,7 +1740,20 @@ function updateConfigHeader() {
         }
 
         function applyFilters() {
-            if (!rawData) return;
+            if (!rawData) {
+                console.warn("[applyFilters] rawData es null, inicializando vacío");
+                rawData = {
+                    gastosIniciales: [],
+                    gastosDesarrollo: [],
+                    ventas: [],
+                    configuracion: [],
+                    ciclos: [],
+                    fotosLotes: [],
+                    ingresosExternos: [],
+                    metasRecoleccion: [],
+                    aportesMetas: []
+                };
+            }
             
             const selectedLote = document.getElementById("filterLote") ? document.getElementById("filterLote").value : (document.getElementById("loteSelector") ? document.getElementById("loteSelector").value : "Todos");
             const selectedCultivo = document.getElementById("filterCultivo") ? document.getElementById("filterCultivo").value : "Todos";
@@ -2958,13 +3007,16 @@ function updateConfigHeader() {
                 const cacheTimestampKey = "finca_dashboard_cache_timestamp_" + encodeURIComponent(currentAuthenticatedEmail || "");
                 const now = Date.now();
                 const isAllEmpty = !rawData.gastosIniciales?.length && !rawData.gastosDesarrollo?.length && !rawData.ventas?.length && !rawData.ciclos?.length;
+                console.log("[refreshCycleData] Datos recibidos. gastosIniciales:", rawData.gastosIniciales?.length || 0, "gastosDesarrollo:", rawData.gastosDesarrollo?.length || 0, "ventas:", rawData.ventas?.length || 0, "isAllEmpty:", isAllEmpty);
                 try {
                     if (isAllEmpty) {
                         sessionStorage.removeItem(cacheKey);
                         sessionStorage.removeItem(cacheTimestampKey);
+                        console.log("[refreshCycleData] Datos vacíos - caché removido");
                     } else {
                         sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
                         sessionStorage.setItem(cacheTimestampKey, now.toString());
+                        console.log("[refreshCycleData] Datos guardados en caché");
                     }
                 } catch (err) {
                     console.warn("No se pudo actualizar la caché del dashboard:", err);
@@ -6159,7 +6211,17 @@ function updateConfigHeader() {
             isUserActive = false;
             isUserRegistered = false;
             currentAuthenticatedEmail = "";
-            rawData = null;
+            rawData = {
+                gastosIniciales: [],
+                gastosDesarrollo: [],
+                ventas: [],
+                configuracion: [],
+                ciclos: [],
+                fotosLotes: [],
+                ingresosExternos: [],
+                metasRecoleccion: [],
+                aportesMetas: []
+            };
         }
 
         function checkCurrentUserRole() {
@@ -6200,7 +6262,7 @@ function updateConfigHeader() {
             const blockedOverlay = document.getElementById("accessBlockedOverlay");
             if (blockedOverlay) blockedOverlay.classList.add("hidden");
             applyModuleSpecificPermissions(response.permissions || {}, currentUserRole);
-            fetchData();
+            fetchData(true);
             if (navigator.onLine && currentUserRole === "admin") {
                 syncOfflineData(true).catch(error => console.error("No se pudo sincronizar la cola pendiente:", error));
             }
