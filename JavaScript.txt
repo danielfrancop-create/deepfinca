@@ -243,6 +243,21 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
             }
         }
 
+        async function clearAllOfflineRecords() {
+            try {
+                const db = await openOfflineDB();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(STORE_NAME);
+                    const req = store.clear();
+                    req.onsuccess = () => { db.close(); resolve(); };
+                    req.onerror = () => { db.close(); reject(req.error); };
+                });
+            } catch (err) {
+                console.error("Error limpiando IndexedDB:", err);
+            }
+        }
+
         function toggleDesktopNavDropdown(event) {
             if (event) event.stopPropagation();
             const menu = document.getElementById("desktopNavDropdownMenu");
@@ -1451,6 +1466,13 @@ function fetchData(forceRefresh = false) {
             sessionStorage.setItem(cacheKey, JSON.stringify(rawData));
             sessionStorage.setItem(cacheTimestampKey, isAllEmpty ? "0" : now.toString());
         } catch (e) {}
+        
+        if (isAllEmpty) {
+            clearAllOfflineRecords().then(() => {
+                updatePendingSyncBadge();
+            });
+        }
+        
         updateConfigHeader();
         updateSyncTimestamp();
         applyFilters();
@@ -2937,6 +2959,13 @@ function updateConfigHeader() {
                 } catch (err) {
                     console.warn("No se pudo actualizar la caché del dashboard:", err);
                 }
+                
+                if (isAllEmpty) {
+                    clearAllOfflineRecords().then(() => {
+                        updatePendingSyncBadge();
+                    });
+                }
+                
                 updateConfigHeader();
                 refreshCycleViews();
             }).catch(err => {
