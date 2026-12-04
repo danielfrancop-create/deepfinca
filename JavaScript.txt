@@ -250,11 +250,12 @@ var MI_GAS_URL = "https://script.google.com/macros/s/AKfycbwOJ_DKV3oiS9SSn8qnPzT
                     const tx = db.transaction(STORE_NAME, 'readwrite');
                     const store = tx.objectStore(STORE_NAME);
                     const req = store.clear();
-                    req.onsuccess = () => { db.close(); resolve(); };
+                    req.onsuccess = () => { db.close(); resolve(true); };
                     req.onerror = () => { db.close(); reject(req.error); };
                 });
             } catch (err) {
                 console.error("Error limpiando IndexedDB:", err);
+                return Promise.resolve();
             }
         }
 
@@ -1473,9 +1474,8 @@ function fetchData(forceRefresh = false) {
         } catch (e) {}
         
         if (isAllEmpty) {
-            clearAllOfflineRecords().then(() => {
-                updatePendingSyncBadge();
-            });
+            clearAllOfflineRecords().catch(err => console.error("Error limpiando offline records:", err));
+            updatePendingSyncBadge();
         }
         
         updateConfigHeader();
@@ -2971,9 +2971,8 @@ function updateConfigHeader() {
                 }
                 
                 if (isAllEmpty) {
-                    clearAllOfflineRecords().then(() => {
-                        updatePendingSyncBadge();
-                    });
+                    clearAllOfflineRecords().catch(err => console.error("Error limpiando offline records:", err));
+                    updatePendingSyncBadge();
                 }
                 
                 updateConfigHeader();
