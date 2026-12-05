@@ -788,24 +788,6 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             const selectedLote = selector?.value || "Todos";
             window.analysisState.lote = selectedLote;
             
-            const cycleCostLoteSelector = document.getElementById("cycleCostLoteSelector");
-            if (cycleCostLoteSelector) {
-                cycleCostLoteSelector.value = selectedLote;
-                if (selectedLote !== "Todos") {
-                    populateCyclesForLote(selectedLote);
-                    // Auto-select first cycle if available
-                    const cicloSelector = document.getElementById("cycleCostCicloSelector");
-                    if (cicloSelector && cicloSelector.options.length > 1) {
-                        cicloSelector.value = cicloSelector.options[1].value;
-                    }
-                } else {
-                    const cicloSelector = document.getElementById("cycleCostCicloSelector");
-                    if (cicloSelector) {
-                        cicloSelector.innerHTML = '<option value="">Seleccionar ciclo...</option>';
-                    }
-                }
-            }
-            
             renderAllAnalysisBlocks();
             
             // Initialize cycle cost and profit block when analysis view is loaded
@@ -815,70 +797,41 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
         }
 
         function updateCycleCostAndProfit() {
-            const loteSelector = document.getElementById("cycleCostLoteSelector");
-            const cicloSelector = document.getElementById("cycleCostCicloSelector");
-            const analysisLoteSelector = document.getElementById("analysisLoteSelector");
-            
-            const previousLote = window.cycleCostState?.lastLote;
-            const selectedLote = loteSelector?.value || "Todos";
-            const selectedCiclo = cicloSelector?.value || "";
-            
-            window.cycleCostState = window.cycleCostState || { lastLote: null, lastCiclo: null };
-            
-            // Sync with main analysis lote selector if changed externally
-            if (analysisLoteSelector && analysisLoteSelector.value && loteSelector.value !== analysisLoteSelector.value) {
-                loteSelector.value = analysisLoteSelector.value;
-                window.cycleCostState.lastLote = analysisLoteSelector.value;
-                populateCyclesForLote(analysisLoteSelector.value);
-                if (cicloSelector.options.length > 1) {
-                    cicloSelector.value = cicloSelector.options[1].value;
-                    window.cycleCostState.lastCiclo = cicloSelector.options[1].value;
-                }
-            } else if (selectedLote !== previousLote && selectedLote !== "Todos") {
-                // Repopulate cycles only when lote actually changed
-                populateCyclesForLote(selectedLote);
-                window.cycleCostState.lastLote = selectedLote;
-                // Auto-select first cycle if none is selected
-                if (cicloSelector.options.length > 1) {
-                    cicloSelector.value = cicloSelector.options[1].value;
-                    window.cycleCostState.lastCiclo = cicloSelector.options[1].value;
-                } else {
-                    window.cycleCostState.lastCiclo = "";
-                }
-            } else {
-                // Update state tracking
-                window.cycleCostState.lastLote = selectedLote;
-                window.cycleCostState.lastCiclo = selectedCiclo;
-            }
-            
-            renderCycleCostAndProfit(selectedLote, cicloSelector?.value || "");
-        }
-        
-        function populateCyclesForLote(lote) {
-            if (!rawData || !rawData.ciclos || !lote || lote === "Todos") return;
-            
             const cicloSelector = document.getElementById("cycleCostCicloSelector");
             if (!cicloSelector) return;
-            
-            const cycles = (rawData.ciclos || []).map((c, idx) => ({ cycle: c, index: idx }))
-                .filter(({ cycle }) => isLoteMatch(cycle.Lote || cycle.lote, lote));
-            
-            cicloSelector.innerHTML = '<option value="">Seleccionar ciclo...</option>';
-            if (cycles.length > 0) {
-                cycles.forEach(({ cycle, index }) => {
-                    const cultivo = cycle.Cultivo || cycle.cultivo || "Sin cultivo";
-                    const estado = cycle.Estado || cycle.estado || "Desconocido";
-                    const cycleCode = cycle.Codigo_General || cycle.codigo_general || `cycle_${index}`;
-                    const optionText = `${cultivo} (${estado})`;
-                    const option = document.createElement("option");
-                    option.value = cycleCode;
-                    option.textContent = optionText;
-                    option.dataset.cycleIndex = index;
-                    cicloSelector.appendChild(option);
-                });
-            } else {
-                cicloSelector.innerHTML = '<option value="">Sin ciclos para este lote</option>';
-            }
+
+            populateCycleCostSelector();
+            const selectedOption = cicloSelector.options[cicloSelector.selectedIndex];
+            const cycle = selectedOption?.value ? (rawData.ciclos || [])[Number(selectedOption.dataset.cycleIndex)] : null;
+            renderCycleCostAndProfit(cycle);
+        }
+        
+        function populateCycleCostSelector() {
+            const cicloSelector = document.getElementById("cycleCostCicloSelector");
+            if (!cicloSelector) return;
+
+            const previousValue = cicloSelector.value;
+            const cycles = rawData?.ciclos || [];
+            const occurrences = new Map();
+            cicloSelector.innerHTML = cycles.length
+                ? '<option value="">Seleccionar ciclo...</option>'
+                : '<option value="">Sin ciclos disponibles</option>';
+            cycles.forEach((cycle, index) => {
+                const lote = cycle.Lote || cycle.lote || cycle.Lote_Principal || cycle.lote_principal || "Sin lote";
+                const cultivo = cycle.Cultivo || cycle.cultivo || "Sin cultivo";
+                const estado = cycle.Estado || cycle.estado || "Desconocido";
+                const code = dashboardCycleAliases(cycle)[0] || "";
+                const identity = JSON.stringify([lote, code]);
+                const occurrence = occurrences.get(identity) || 0;
+                occurrences.set(identity, occurrence + 1);
+                const option = document.createElement("option");
+                option.value = JSON.stringify([lote, code, occurrence]);
+                option.textContent = `${lote} · ${cultivo} · ${code || "Sin código"}${occurrence ? ` · Ciclo ${occurrence + 1}` : ""} (${estado})`;
+                option.dataset.cycleIndex = index;
+                cicloSelector.appendChild(option);
+            });
+            cicloSelector.value = previousValue;
+            if (cicloSelector.selectedIndex === -1) cicloSelector.value = "";
         }
         
         function debugCycleCostAndProfit() {
@@ -889,24 +842,23 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             console.log("rawData.gastosDesarrollo:", rawData?.gastosDesarrollo?.length, "registros");
             console.log("rawData.ventas:", rawData?.ventas?.length, "registros");
             
-            const loteSelector = document.getElementById("cycleCostLoteSelector");
             const cicloSelector = document.getElementById("cycleCostCicloSelector");
-            console.log("Lote seleccionado:", loteSelector?.value);
-            console.log("Ciclo seleccionado (índice):", cicloSelector?.value);
+            console.log("Ciclo seleccionado:", cicloSelector?.value);
             console.log("Ciclos en selector:", cicloSelector?.innerHTML);
             
-            if (loteSelector?.value && loteSelector.value !== "Todos") {
-                const cycles = (rawData?.ciclos || []).filter(c => isLoteMatch(c.Lote || c.lote, loteSelector.value));
-                console.log(`Ciclos encontrados para ${loteSelector.value}:`, cycles);
+            if (cicloSelector?.value) {
+                const selectedOption = cicloSelector.options[cicloSelector.selectedIndex];
+                const cycle = (rawData?.ciclos || [])[Number(selectedOption.dataset.cycleIndex)];
+                const cycles = cycle ? [cycle] : [];
                 cycles.forEach((c, idx) => {
                     const aliases = dashboardCycleAliases(c);
+                    const lote = c.Lote || c.lote || c.Lote_Principal || c.lote_principal;
                     console.log(`  [${idx}] ${c.Cultivo || c.cultivo} - Código: ${aliases.join(", ")}`);
                     
                     // Debug: Check which expenses match this cycle
                     const matchesCycle = item => {
                         const itemLote = item.Lote || item.lote || item.Lote_Principal || item.lote_principal;
-                        if (!isLoteMatch(itemLote, loteSelector.value)) return false;
-                        if (aliases.length === 0) return true;
+                        if (!lote || !aliases.length || !isLoteMatch(itemLote, lote)) return false;
                         const itemCode = dashboardTrackingCode(item);
                         return aliases.includes(itemCode);
                     };
@@ -920,15 +872,17 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             }
         }
         
-        function renderCycleCostAndProfit(lote, cycleCode) {
+        function renderCycleCostAndProfit(cycle) {
             if (!rawData) return;
             
-            const selectedLote = lote || "Todos";
-            const selectedCycleCode = cycleCode || "";
+            const selectedLote = cycle?.Lote || cycle?.lote || cycle?.Lote_Principal || cycle?.lote_principal || "";
+            const selectedCycleCode = cycle ? dashboardCycleAliases(cycle)[0] || "" : "";
             
             // Update scope labels
-            document.getElementById("analysisCycleCostLote").textContent = selectedLote;
-            document.getElementById("analysisCycleCostCiclo").textContent = selectedCycleCode ? selectedCycleCode : "Sin seleccionar";
+            document.getElementById("analysisCycleCostLote").textContent = selectedLote || "-";
+            document.getElementById("analysisCycleCostCiclo").textContent = cycle
+                ? `${cycle.Cultivo || cycle.cultivo || "Sin cultivo"}${selectedCycleCode ? ` · ${selectedCycleCode}` : ""}`
+                : "Sin seleccionar";
             
             // Hide all sections by default
             const warningDiv = document.getElementById("analysisCycleNoSaleWarning");
@@ -936,40 +890,20 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             const detailsDiv = document.getElementById("analysisCycleCostDetails");
             const byProductDiv = document.getElementById("analysisCycleCostByProduct");
             
-            // If no lote or no cycle selected, show empty state
-            if (!selectedLote || selectedLote === "Todos" || !selectedCycleCode) {
+            if (!cycle || !selectedLote || selectedLote === "Todos" || !selectedCycleCode) {
                 detailsDiv.classList.add("hidden");
                 byProductDiv.classList.add("hidden");
+                profitDiv.classList.remove("hidden");
                 warningDiv.classList.remove("hidden");
-                warningDiv.innerHTML = '<p class="font-bold mb-1">⚠️ Selección incompleta</p><p>Por favor selecciona un lote y un ciclo específicos para ver el análisis de costos y ganancias.</p>';
+                warningDiv.innerHTML = !cycle
+                    ? '<p class="font-bold mb-1">⚠️ Selección incompleta</p><p>Por favor selecciona un ciclo para ver el análisis de costos y ganancias.</p>'
+                    : '<p class="font-bold mb-1">⚠️ Datos incompletos</p><p>El ciclo seleccionado necesita un lote válido y un código de seguimiento para calcular sus resultados.</p>';
                 document.getElementById("analysisCycleSalePrice").textContent = "-";
                 document.getElementById("analysisCycleProfit").textContent = "-";
                 document.getElementById("analysisCycleMargin").textContent = "-";
                 document.getElementById("analysisCycleCostForProfit").textContent = "-";
                 return;
             }
-            
-            // Find the cycle by código (not by array index)
-            const cycle = (rawData.ciclos || []).find(c => {
-                const cycleCode = c.Codigo_General || c.codigo_general;
-                return cycleCode === selectedCycleCode && isLoteMatch(c.Lote || c.lote, selectedLote);
-            });
-            
-            if (!cycle) {
-                warningDiv.classList.remove("hidden");
-                warningDiv.innerHTML = '<p class="font-bold mb-1">⚠️ Ciclo no encontrado</p><p>No se pudo encontrar los datos del ciclo seleccionado.</p>';
-                detailsDiv.classList.add("hidden");
-                byProductDiv.classList.add("hidden");
-                document.getElementById("analysisCycleSalePrice").textContent = "-";
-                document.getElementById("analysisCycleProfit").textContent = "-";
-                document.getElementById("analysisCycleMargin").textContent = "-";
-                document.getElementById("analysisCycleCostForProfit").textContent = "-";
-                return;
-            }
-            
-            // Update scope labels with cycle info
-            const cultivo = cycle.Cultivo || cycle.cultivo || "Sin cultivo";
-            document.getElementById("analysisCycleCostCiclo").textContent = `${cultivo}`;
             
             // Get all possible aliases for this cycle (all tracking codes)
             const cycleAliases = dashboardCycleAliases(cycle);
@@ -978,9 +912,6 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             const matchesCycle = item => {
                 const itemLote = item.Lote || item.lote || item.Lote_Principal || item.lote_principal;
                 if (!isLoteMatch(itemLote, selectedLote)) return false;
-                
-                // If no aliases defined, match by lote only
-                if (cycleAliases.length === 0) return true;
                 
                 // Check if item's tracking code is in the cycle's aliases
                 const itemCode = dashboardTrackingCode(item);
