@@ -789,11 +789,7 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             window.analysisState.lote = selectedLote;
             
             renderAllAnalysisBlocks();
-            
-            // Initialize cycle cost and profit block when analysis view is loaded
-            if (document.getElementById("analysisCycleCostContent") && !document.getElementById("analysisCycleCostContent").classList.contains("hidden")) {
-                updateCycleCostAndProfit();
-            }
+            updateCycleCostAndProfit();
         }
 
         function updateCycleCostAndProfit() {
@@ -811,27 +807,32 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             if (!cicloSelector) return;
 
             const previousValue = cicloSelector.value;
+            const selectedLote = document.getElementById("analysisLoteSelector")?.value || "Todos";
             const cycles = rawData?.ciclos || [];
             const occurrences = new Map();
-            cicloSelector.innerHTML = cycles.length
-                ? '<option value="">Seleccionar ciclo...</option>'
-                : '<option value="">Sin ciclos disponibles</option>';
+            cicloSelector.innerHTML = "";
             cycles.forEach((cycle, index) => {
-                const lote = cycle.Lote || cycle.lote || cycle.Lote_Principal || cycle.lote_principal || "Sin lote";
+                const cycleLote = cycle.Lote || cycle.lote || cycle.Lote_Principal || cycle.lote_principal;
+                const lote = cycleLote || "Sin lote";
                 const cultivo = cycle.Cultivo || cycle.cultivo || "Sin cultivo";
                 const estado = cycle.Estado || cycle.estado || "Desconocido";
                 const code = dashboardCycleAliases(cycle)[0] || "";
                 const identity = JSON.stringify([lote, code]);
                 const occurrence = occurrences.get(identity) || 0;
                 occurrences.set(identity, occurrence + 1);
+                if (!isLoteMatch(cycleLote, selectedLote)) return;
                 const option = document.createElement("option");
                 option.value = JSON.stringify([lote, code, occurrence]);
                 option.textContent = `${lote} · ${cultivo} · ${code || "Sin código"}${occurrence ? ` · Ciclo ${occurrence + 1}` : ""} (${estado})`;
                 option.dataset.cycleIndex = index;
                 cicloSelector.appendChild(option);
             });
-            cicloSelector.value = previousValue;
-            if (cicloSelector.selectedIndex === -1) cicloSelector.value = "";
+            if (cicloSelector.options.length) {
+                cicloSelector.value = previousValue;
+                if (cicloSelector.selectedIndex === -1) cicloSelector.selectedIndex = 0;
+            } else {
+                cicloSelector.innerHTML = '<option value="">Sin ciclos disponibles</option>';
+            }
         }
         
         function debugCycleCostAndProfit() {
@@ -879,7 +880,8 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
             const selectedCycleCode = cycle ? dashboardCycleAliases(cycle)[0] || "" : "";
             
             // Update scope labels
-            document.getElementById("analysisCycleCostLote").textContent = selectedLote || "-";
+            const analysisLote = document.getElementById("analysisLoteSelector")?.value;
+            document.getElementById("analysisCycleCostLote").textContent = selectedLote || (analysisLote && analysisLote !== "Todos" ? analysisLote : "-");
             document.getElementById("analysisCycleCostCiclo").textContent = cycle
                 ? `${cycle.Cultivo || cycle.cultivo || "Sin cultivo"}${selectedCycleCode ? ` · ${selectedCycleCode}` : ""}`
                 : "Sin seleccionar";
@@ -896,7 +898,7 @@ if (yearEl) yearEl.textContent = new Date().getFullYear();
                 profitDiv.classList.remove("hidden");
                 warningDiv.classList.remove("hidden");
                 warningDiv.innerHTML = !cycle
-                    ? '<p class="font-bold mb-1">⚠️ Selección incompleta</p><p>Por favor selecciona un ciclo para ver el análisis de costos y ganancias.</p>'
+                    ? '<p class="font-bold mb-1">⚠️ Sin ciclos disponibles</p><p>No hay ciclos para el lote seleccionado.</p>'
                     : '<p class="font-bold mb-1">⚠️ Datos incompletos</p><p>El ciclo seleccionado necesita un lote válido y un código de seguimiento para calcular sus resultados.</p>';
                 document.getElementById("analysisCycleSalePrice").textContent = "-";
                 document.getElementById("analysisCycleProfit").textContent = "-";
